@@ -25,13 +25,19 @@ from app.services.environment.models import (
 from app.services.environment.open_meteo import (
     AIR_QUALITY_PROVIDER,
     ELEVATION_PROVIDER,
+    HISTORICAL_PROVIDER,
     WEATHER_PROVIDER,
     OpenMeteoAirQualityClient,
     OpenMeteoElevationClient,
+    OpenMeteoHistoricalClient,
     OpenMeteoWeatherClient,
 )
 from app.services.environment.openaq import OPENAQ_RATE_LIMITER, OpenAQClient
 from app.services.environment.openaq import PROVIDER as OPENAQ_PROVIDER
+from app.services.environment.overpass import HTTP_TIMEOUT as OVERPASS_HTTP_TIMEOUT
+from app.services.environment.overpass import MAX_ATTEMPTS as OVERPASS_MAX_ATTEMPTS
+from app.services.environment.overpass import PROVIDER as OVERPASS_PROVIDER
+from app.services.environment.overpass import OverpassHospitalsClient
 
 logger = logging.getLogger(__name__)
 
@@ -44,11 +50,15 @@ class EnvironmentService:
         elevation: OpenMeteoElevationClient,
         openaq: OpenAQClient,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        historical: OpenMeteoHistoricalClient | None = None,
+        hospitals: OverpassHospitalsClient | None = None,
     ) -> None:
         self.weather = weather
         self.air_quality = air_quality
         self.elevation = elevation
         self.openaq = openaq
+        self.historical = historical  # Travel Mode only (never part of a snapshot)
+        self.hospitals = hospitals
         self._clock = clock
 
     @classmethod
@@ -71,7 +81,12 @@ class EnvironmentService:
         ) as client:
 
             def http(provider: str, **kwargs: Any) -> ProviderHttpClient:
-                return ProviderHttpClient(provider, client, retry=retry, sleep=sleep, **kwargs)
+                return ProviderHttpClient(provider, client, **{"retry": retry, "sleep": sleep, **kwargs})
+
+            # The public Overpass server can take 20-40 s when busy: longer timeout, fewer retries.
+            overpass_retry = RetryPolicy(
+                attempts=min(retry.attempts, OVERPASS_MAX_ATTEMPTS), base_delay=retry.base_delay, max_delay=retry.max_delay
+            )
 
             yield cls(
                 weather=OpenMeteoWeatherClient(http(WEATHER_PROVIDER)),
@@ -84,6 +99,10 @@ class EnvironmentService:
                     clock=clock,
                 ),
                 clock=clock,
+                historical=OpenMeteoHistoricalClient(http(HISTORICAL_PROVIDER), clock=clock),
+                hospitals=OverpassHospitalsClient(
+                    http(OVERPASS_PROVIDER, retry=overpass_retry, timeout=OVERPASS_HTTP_TIMEOUT)
+                ),
             )
 
     async def fetch(self, provider: ProviderName, latitude: float, longitude: float) -> Any:
@@ -96,6 +115,10 @@ class EnvironmentService:
             return await self.elevation.get_elevation(latitude, longitude)
         if provider == OPENAQ_PROVIDER:
             return await self.openaq.get_nearby_stations(latitude, longitude)
+        if provider == HISTORICAL_PROVIDER and self.historical is not None:
+            return await self.historical.get_climate_normals(latitude, longitude)
+        if provider == OVERPASS_PROVIDER and self.hospitals is not None:
+            return await self.hospitals.get_hospitals(latitude, longitude)
         raise ValueError(f"unknown provider: {provider}")
 
     async def get_snapshot(self, latitude: float, longitude: float) -> EnvironmentSnapshot:

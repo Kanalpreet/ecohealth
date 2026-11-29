@@ -12,6 +12,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.alerts import router as alerts_router
 from app.api.auth import router as auth_router
 from app.api.health import router as health_router
 from app.api.me import router as me_router
@@ -63,3 +64,4 @@ app.include_router(me_router)
 app.include_router(members_router)
 app.include_router(risk_router)
 app.include_router(trips_router)
+app.include_router(alerts_router)

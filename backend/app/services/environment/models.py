@@ -111,10 +111,58 @@ class StationReport(_Domain):
     warnings: list[str] = Field(default_factory=list)
 
 
+# ---- Travel Mode: seasonal estimate and hospitals ----
+
+
+class ClimateDay(_Domain):
+    """Average of one calendar day (month, day) over several past years (UTC days)."""
+
+    month: int = Field(ge=1, le=12)
+    day: int = Field(ge=1, le=31)
+    min_c: float | None = None  # mean daily minimum temperature
+    max_c: float | None = None  # mean daily maximum temperature
+    precipitation_mm: float | None = None  # mean daily precipitation sum
+    years: int  # how many years had data for this day
+
+
+class ClimateNormals(_Domain):
+    """Seasonal estimate source: daily means over recent complete years (Open-Meteo archive).
+
+    An ESTIMATE from past years, never a forecast. UV is not part of the archive data.
+    """
+
+    years: list[int]
+    days: list[ClimateDay]  # one per calendar day with data, in calendar order
+    warnings: list[str] = Field(default_factory=list)
+
+
+class Hospital(_Domain):
+    name: str
+    latitude: float
+    longitude: float
+    phone: str | None = None  # only when tagged in OpenStreetMap
+    osm_id: str  # e.g. "way/123" (attribution / dedupe)
+
+
+class HospitalReport(_Domain):
+    """Hospitals (OpenStreetMap amenity=hospital) around a grid-cell centre."""
+
+    hospitals: list[Hospital]  # nearest to the cell centre first
+    radius_km: float  # search radius that produced this list (30, widened to 60 if none)
+
+
 # ---- Snapshot ----
 
 FailureKind = Literal["unavailable", "invalid_response", "not_configured", "error"]
-ProviderName = Literal["open-meteo-weather", "open-meteo-air-quality", "open-meteo-elevation", "openaq"]
+ProviderName = Literal[
+    "open-meteo-weather",
+    "open-meteo-air-quality",
+    "open-meteo-elevation",
+    "openaq",
+    # Travel Mode only (never part of a snapshot): seasonal estimate and hospitals.
+    "open-meteo-historical",
+    "openstreetmap-overpass",
+]
 
 
 class ProviderFailure(_Domain):

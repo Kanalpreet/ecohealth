@@ -50,3 +50,18 @@ MAX_TRIPS_PER_USER = 20
 MAX_STOPS_PER_TRIP = 10
 MAX_TRIP_DAYS = 60  # inclusive: start_date..end_date
 MAX_TRAVELLERS_PER_TRIP = 10  # = max family members per user
+
+# ---- Alerts (docs/alerts.md) ----
+AlertType = Literal["air", "weather", "family", "travel"]
+ALERT_TYPES: tuple[str, ...] = get_args(AlertType)
+ALERT_TYPE_MAX_LENGTH = 16
+# Same names as the risk engine levels (risk_config.LEVEL_ORDER; a unit test checks they match).
+AlertLevel = Literal["Low", "Moderate", "High", "Very High", "Dangerous"]
+ALERT_LEVELS: tuple[str, ...] = get_args(AlertLevel)
+ALERT_LEVEL_MAX_LENGTH = 16
+ALERT_TITLE_MAX_LENGTH = 120
+ALERT_BODY_MAX_LENGTH = 1000
+ALERT_DEDUPE_KEY_MAX_LENGTH = 200
+ALERT_MAX_MEMBER_IDS = MAX_TRAVELLERS_PER_TRIP  # = max family members per user
+ALERTS_PAGE_SIZE = 20
+ALERT_RETENTION_DAYS = 90

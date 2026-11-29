@@ -27,8 +27,10 @@ from app.repositories import env_cache as repo
 from app.services.environment.http import RetryPolicy
 from app.services.environment.models import (
     AirQualityForecast,
+    ClimateNormals,
     EnvironmentSnapshot,
     GridCell,
+    HospitalReport,
     ProviderFailure,
     ProviderName,
     ProviderSource,
@@ -36,8 +38,14 @@ from app.services.environment.models import (
     StationReport,
     WeatherForecast,
 )
-from app.services.environment.open_meteo import AIR_QUALITY_PROVIDER, ELEVATION_PROVIDER, WEATHER_PROVIDER
+from app.services.environment.open_meteo import (
+    AIR_QUALITY_PROVIDER,
+    ELEVATION_PROVIDER,
+    HISTORICAL_PROVIDER,
+    WEATHER_PROVIDER,
+)
 from app.services.environment.openaq import PROVIDER as OPENAQ_PROVIDER
+from app.services.environment.overpass import PROVIDER as OVERPASS_PROVIDER
 from app.services.environment.service import (
     PROVIDER_ORDER,
     EnvironmentService,
@@ -54,7 +62,12 @@ CACHE_KEYS: dict[ProviderName, str] = {
     AIR_QUALITY_PROVIDER: "air_quality",
     ELEVATION_PROVIDER: "elevation",
     OPENAQ_PROVIDER: "openaq",
+    # Travel Mode (docs/travel.md): seasonal estimate and hospitals, main grid, 30-day TTL.
+    HISTORICAL_PROVIDER: "climate",
+    OVERPASS_PROVIDER: "hospitals",
 }
+# Travel providers' TTL when the policy does not set one (tests build policies by hand).
+DEFAULT_TRAVEL_TTL = timedelta(days=30)
 _CELL_QUANTUM = Decimal("0.0001")  # env_cache.cell_lat/lon have 4 decimals
 
 
@@ -96,6 +109,8 @@ _PAYLOAD_MODELS: dict[ProviderName, type[BaseModel]] = {
     WEATHER_PROVIDER: WeatherForecast,
     AIR_QUALITY_PROVIDER: AirQualityForecast,
     OPENAQ_PROVIDER: StationReport,
+    HISTORICAL_PROVIDER: ClimateNormals,
+    OVERPASS_PROVIDER: HospitalReport,
 }
 
 
@@ -225,6 +240,8 @@ class CachePolicy:
                 AIR_QUALITY_PROVIDER: timedelta(minutes=settings.env_cache_ttl_air_quality_minutes),
                 OPENAQ_PROVIDER: timedelta(minutes=settings.env_cache_ttl_openaq_minutes),
                 ELEVATION_PROVIDER: timedelta(days=settings.env_cache_ttl_elevation_days),
+                HISTORICAL_PROVIDER: timedelta(days=settings.env_cache_ttl_climate_days),
+                OVERPASS_PROVIDER: timedelta(days=settings.env_cache_ttl_hospitals_days),
             },
             max_stale=timedelta(hours=settings.env_cache_max_stale_hours),
         )
@@ -241,6 +258,16 @@ class _Outcome:
 
 def _iso(dt: datetime) -> str:
     return dt.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
+
+
+@dataclass(frozen=True)
+class CachedValue:
+    """One provider's result outside a snapshot (Travel Mode): value or failure, plus where it came from."""
+
+    value: Any = None
+    source: ProviderSource | None = None
+    failure: ProviderFailure | None = None
+    warnings: list[str] = field(default_factory=list)
 
 
 def _grid_cell(cell: Cell) -> GridCell:
@@ -367,6 +394,37 @@ class CachedEnvironmentService:
                 logger.warning("Cache write failed: %s", type(exc).__name__)
         return [by_key[k].value for k in keys]
 
+    async def get_climate_normals(self, latitude: float, longitude: float) -> CachedValue:
+        """Seasonal estimate source (past years' daily means) for the cell; never raises."""
+        return await self._get_one(HISTORICAL_PROVIDER, latitude, longitude)
+
+    async def get_hospitals(self, latitude: float, longitude: float) -> CachedValue:
+        """Hospitals around the cell centre (OpenStreetMap); never raises."""
+        return await self._get_one(OVERPASS_PROVIDER, latitude, longitude)
+
+    async def _get_one(self, provider: ProviderName, latitude: float, longitude: float) -> CachedValue:
+        """Same cache/live/stale flow as a snapshot, for ONE provider on the main grid:
+        one cache read, at most one write. Providers are queried at the cell centre."""
+        check_coordinates(latitude, longitude)
+        cell = to_cell(latitude, longitude, self.policy.grid_degrees)
+        key = cache_key(CACHE_KEYS[provider], cell)
+        now = self._clock()
+        warnings: list[str] = []
+        try:
+            entry = (await self.store.get_many([key])).get(key)
+        except Exception as exc:  # noqa: BLE001 - the cache must never break a plan
+            logger.warning("Cache read failed: %s", type(exc).__name__)
+            warnings.append("cache: read failed; fetching live")
+            entry = None
+        outcome = await self._resolve(provider, cell, now, entry)
+        if outcome.to_store is not None:
+            try:
+                await self.store.put_many([(key, outcome.to_store)])
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Cache write failed: %s", type(exc).__name__)
+                warnings.append("cache: write failed; live data not cached")
+        return CachedValue(outcome.value, outcome.source, outcome.failure, outcome.warnings + warnings)
+
     async def cleanup(self) -> int:
         """Delete cache rows that can no longer be served. Returns the number deleted."""
         return await self.store.cleanup(self._clock(), self.policy.max_stale)
@@ -412,7 +470,7 @@ class CachedEnvironmentService:
             outcome.failure = failure
             return outcome
 
-        expires_at = now + self.policy.ttls[provider]
+        expires_at = now + self.policy.ttls.get(provider, DEFAULT_TRAVEL_TTL)
         outcome.to_store = CacheEntry(encode(provider, value), now, expires_at)
         outcome.value = value
         outcome.source = ProviderSource(source="live", fetched_at=now, expires_at=expires_at)

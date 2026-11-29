@@ -306,5 +306,7 @@ version that produced it.
   not the published table (which says "250+" / "430+").
 - Routines have no duration: only the start hour is scored.
 - Altitude does not consider ascent rate or time at altitude (the main AMS risk
-  factors); it is a coarse awareness signal for Travel Mode.
+  factors); it is a coarse awareness signal for Travel Mode. The Trip Health Plan
+  (docs/travel.md) reports ascent rate separately as altitude flags (WMS 2019) and
+  calls `assess(context="travel")` unchanged.
 - Ground-station (OpenAQ) readings are not used in the score yet.

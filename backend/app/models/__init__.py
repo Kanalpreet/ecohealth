@@ -1,6 +1,7 @@
 """ORM models. Importing this package registers every table on Base.metadata
 (Alembic will import it to discover the schema)."""
 
+from app.models.alert import Alert, UserAlertSettings
 from app.models.env_cache import EnvCache
 from app.models.family_member import FamilyMember
 from app.models.refresh_token import RefreshToken
@@ -8,4 +9,9 @@ from app.models.routine import Routine
 from app.models.trip import Trip, TripStop, trip_members
 from app.models.user import User
 
-__all__ = ["EnvCache", "FamilyMember", "RefreshToken", "Routine", "Trip", "TripStop", "User", "trip_members"]
+__all__ = [
+    "Alert",
+    "EnvCache", "FamilyMember", "RefreshToken", "Routine", "Trip", "TripStop", "User",
+    "UserAlertSettings",
+    "trip_members",
+]

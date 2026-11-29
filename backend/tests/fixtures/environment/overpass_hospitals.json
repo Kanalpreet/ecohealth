@@ -1,0 +1,72 @@
+{
+ "version": 0.6,
+ "generator": "Overpass API (synthetic test fixture)",
+ "osm3s": {
+  "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+ },
+ "elements": [
+  {
+   "type": "way",
+   "id": 101,
+   "center": {
+    "lat": 34.165,
+    "lon": 77.585
+   },
+   "tags": {
+    "amenity": "hospital",
+    "name": "Test District Hospital",
+    "phone": "+91 1982 000000;+91 1982 000001"
+   }
+  },
+  {
+   "type": "node",
+   "id": 202,
+   "lat": 34.13,
+   "lon": 77.55,
+   "tags": {
+    "amenity": "hospital",
+    "name": "Test Army Hospital"
+   }
+  },
+  {
+   "type": "node",
+   "id": 303,
+   "lat": 34.153,
+   "lon": 77.58,
+   "tags": {
+    "amenity": "hospital"
+   }
+  },
+  {
+   "type": "node",
+   "id": 404,
+   "lat": 34.3,
+   "lon": 77.7,
+   "tags": {
+    "amenity": "hospital",
+    "name:en": "Test Valley Clinic",
+    "contact:phone": "call reception"
+   }
+  },
+  {
+   "type": "relation",
+   "id": 505,
+   "tags": {
+    "amenity": "hospital",
+    "name": "No Coordinates Hospital"
+   }
+  },
+  {
+   "type": "way",
+   "id": 101,
+   "center": {
+    "lat": 34.165,
+    "lon": 77.585
+   },
+   "tags": {
+    "amenity": "hospital",
+    "name": "Test District Hospital"
+   }
+  }
+ ]
+}

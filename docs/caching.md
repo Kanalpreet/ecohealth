@@ -37,6 +37,8 @@ Entry point: `CachedEnvironmentService.get_snapshot(lat, lon)`.
 | `ENV_CACHE_TTL_AIR_QUALITY_MINUTES` | `30` | Air quality forecast TTL |
 | `ENV_CACHE_TTL_OPENAQ_MINUTES` | `30` | Station readings TTL |
 | `ENV_CACHE_TTL_ELEVATION_DAYS` | `30` | Elevation TTL |
+| `ENV_CACHE_TTL_CLIMATE_DAYS` | `30` | Travel Mode: seasonal estimate (Open-Meteo archive, past years' daily means) |
+| `ENV_CACHE_TTL_HOSPITALS_DAYS` | `30` | Travel Mode: hospitals (OpenStreetMap Overpass) |
 | `ENV_CACHE_MAX_STALE_HOURS` | `6` | Oldest data (by `fetched_at`) ever served as stale |
 
 ### Grid rounding
@@ -81,6 +83,16 @@ cached entry?  ── fresh (now < expires_at) ───────────
   `INSERT … ON CONFLICT DO UPDATE` upsert keeps exactly one row per
   (provider, cell).
 
+### Travel Mode providers (Trip Health Plan)
+
+`CachedEnvironmentService.get_climate_normals(lat, lon)` and `get_hospitals(lat, lon)`
+cache ONE provider each (not part of a snapshot) with the same cache/live/stale flow,
+on the main 0.05° grid, queried at the cell centre, 30-day TTL, one read and at most
+one write per call. They never raise: they return a `CachedValue(value, source,
+failure, warnings)`. Cache rows: `climate` (one archive request per cell covers every
+calendar day) and `hospitals` (an empty list is a valid, cached answer). Migration
+`3c1e7a9b5d20` added both names to the CHECK constraint.
+
 ### Cleanup
 
 `CachedEnvironmentService.cleanup()` deletes rows that can no longer be served:
@@ -94,7 +106,7 @@ A scheduler in a later go will call it periodically.
 | Column | Type | Notes |
 |---|---|---|
 | `id` | UUID PK | |
-| `provider` | varchar(32) | CHECK: `weather`, `air_quality`, `elevation`, `openaq` |
+| `provider` | varchar(32) | CHECK: `weather`, `air_quality`, `elevation`, `openaq`, `climate`, `hospitals` |
 | `cell_lat` | numeric(7,4) | CHECK −90…90 |
 | `cell_lon` | numeric(8,4) | CHECK −180…180 |
 | `payload` | JSONB | serialised domain model |

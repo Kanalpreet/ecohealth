@@ -1,10 +1,13 @@
-"""Open-Meteo clients: weather forecast, air quality, elevation (no API key).
+"""Open-Meteo clients: weather forecast, air quality, elevation, historical (no API key).
 
 Data licence: CC BY 4.0, attribution "Weather data by Open-Meteo.com".
 See docs/environment-data.md for the API contracts.
 """
 
-from datetime import date
+from collections import defaultdict
+from collections.abc import Callable
+from datetime import UTC, date, datetime
+from statistics import fmean
 from typing import Any, Self, TypeVar
 
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
@@ -14,6 +17,8 @@ from app.services.environment.http import ProviderHttpClient
 from app.services.environment.models import (
     AirQualityForecast,
     AirQualityReading,
+    ClimateDay,
+    ClimateNormals,
     CurrentConditions,
     DailyTemperature,
     HourlyForecastPoint,
@@ -24,10 +29,12 @@ from app.services.environment.validation import ValueCleaner, naive_utc
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 AIR_QUALITY_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
 ELEVATION_URL = "https://api.open-meteo.com/v1/elevation"
+HISTORICAL_URL = "https://archive-api.open-meteo.com/v1/archive"
 
 WEATHER_PROVIDER = "open-meteo-weather"
 AIR_QUALITY_PROVIDER = "open-meteo-air-quality"
 ELEVATION_PROVIDER = "open-meteo-elevation"
+HISTORICAL_PROVIDER = "open-meteo-historical"
 
 # Open-Meteo variable -> (domain field, accepted unit strings)
 WEATHER_VARIABLES: dict[str, tuple[str, set[str]]] = {
@@ -40,6 +47,7 @@ WEATHER_VARIABLES: dict[str, tuple[str, set[str]]] = {
     "precipitation": ("precipitation_mm", {"mm"}),
 }
 DAILY_VARIABLES = {"temperature_2m_max": {"°C"}, "temperature_2m_min": {"°C"}}
+HISTORICAL_DAILY_VARIABLES = {"temperature_2m_max": {"°C"}, "temperature_2m_min": {"°C"}, "precipitation_sum": {"mm"}}
 MICROGRAMS = {"μg/m³", "µg/m³"}  # Greek mu (Open-Meteo) and micro sign (OpenAQ)
 AIR_QUALITY_VARIABLES: dict[str, tuple[str, set[str]]] = {
     "pm2_5": ("pm2_5", MICROGRAMS),
@@ -151,6 +159,18 @@ class _AirQualityResponse(_UtcResponse):
 
 class _ElevationResponse(_OpenMeteoModel):
     elevation: list[Number]
+
+
+class _HistoricalDaily(_Series):
+    time: list[date]
+    temperature_2m_max: list[Number]
+    temperature_2m_min: list[Number]
+    precipitation_sum: list[Number]
+
+
+class _HistoricalResponse(_UtcResponse):
+    daily_units: dict[str, str]
+    daily: _HistoricalDaily
 
 
 # ---------------------------------------------------------------------------
@@ -303,3 +323,73 @@ class OpenMeteoElevationClient:
         if value is None:
             raise ProviderResponseError(ELEVATION_PROVIDER, "invalid response: missing or implausible elevation")
         return value
+
+
+class OpenMeteoHistoricalClient:
+    """Seasonal estimate: daily means per calendar day over the last complete years.
+
+    ONE archive request per grid cell covers every calendar date, so a cached result
+    serves any trip date. Docs: https://open-meteo.com/en/docs/historical-weather-api
+    (ERA5 reanalysis; no UV index).
+    """
+
+    YEARS = 5  # docs/travel.md: average of the last 5 complete years
+    MIN_YEARS = 3  # a calendar day needs data from at least 3 of those years
+
+    def __init__(self, http: ProviderHttpClient, clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+        self._http = http
+        self._clock = clock
+
+    def years(self) -> list[int]:
+        last = self._clock().year - 1  # last COMPLETE year (the archive lags a few days)
+        return list(range(last - self.YEARS + 1, last + 1))
+
+    async def get_climate_normals(self, latitude: float, longitude: float) -> ClimateNormals:
+        years = self.years()
+        params = {
+            **_location_params(latitude, longitude),
+            "start_date": f"{years[0]}-01-01",
+            "end_date": f"{years[-1]}-12-31",
+            "daily": ",".join(HISTORICAL_DAILY_VARIABLES),
+            "temperature_unit": "celsius",
+            "precipitation_unit": "mm",
+        }
+        data = await self._http.get_json(HISTORICAL_URL, params=params)
+        return self.to_domain(parse_response(HISTORICAL_PROVIDER, _HistoricalResponse, data), years)
+
+    @classmethod
+    def to_domain(cls, resp: _HistoricalResponse, years: list[int]) -> ClimateNormals:
+        check_units(HISTORICAL_PROVIDER, resp.daily_units, HISTORICAL_DAILY_VARIABLES, "daily")
+        cleaner = ValueCleaner(HISTORICAL_PROVIDER)
+        by_day: dict[tuple[int, int], dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
+        for i, day in enumerate(resp.daily.time):
+            values = by_day[(day.month, day.day)]
+            for field, raw, kind in (
+                ("min_c", resp.daily.temperature_2m_min[i], "temperature_c"),
+                ("max_c", resp.daily.temperature_2m_max[i], "temperature_c"),
+                ("precipitation_mm", resp.daily.precipitation_sum[i], "precipitation_sum_mm"),
+            ):
+                value = cleaner.clean(kind, raw)
+                if value is not None:
+                    values[field].append(value)
+
+        def mean(values: list[float]) -> float | None:
+            return round(fmean(values), 1) if len(values) >= cls.MIN_YEARS else None
+
+        days = []
+        for (month, day), values in sorted(by_day.items()):
+            counts = [len(v) for v in values.values()]
+            days.append(
+                ClimateDay(
+                    month=month,
+                    day=day,
+                    min_c=mean(values["min_c"]),
+                    max_c=mean(values["max_c"]),
+                    precipitation_mm=mean(values["precipitation_mm"]),
+                    years=max(counts, default=0),
+                )
+            )
+        warnings = cleaner.warnings()
+        if not any(d.min_c is not None or d.max_c is not None for d in days):
+            raise ProviderResponseError(HISTORICAL_PROVIDER, "invalid response: no usable daily temperatures")
+        return ClimateNormals(years=years, days=days, warnings=warnings)

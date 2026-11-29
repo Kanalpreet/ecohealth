@@ -76,6 +76,9 @@ class Settings(BaseSettings):
     env_cache_ttl_air_quality_minutes: int = Field(default=30, ge=1, le=24 * 60)
     env_cache_ttl_openaq_minutes: int = Field(default=30, ge=1, le=24 * 60)
     env_cache_ttl_elevation_days: int = Field(default=30, ge=1, le=365)
+    # Travel Mode: seasonal estimate (past years' daily means) and hospitals (OpenStreetMap).
+    env_cache_ttl_climate_days: int = Field(default=30, ge=1, le=365)
+    env_cache_ttl_hospitals_days: int = Field(default=30, ge=1, le=365)
     env_cache_max_stale_hours: float = Field(default=6.0, gt=0, le=72)
 
     # ---- Authentication (Go 5), see docs/auth.md ----
