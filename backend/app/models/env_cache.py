@@ -15,7 +15,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
 
-CACHE_PROVIDERS = ("weather", "air_quality", "elevation", "openaq")
+CACHE_PROVIDERS = ("weather", "air_quality", "elevation", "openaq", "climate", "hospitals")
 _PROVIDER_LIST_SQL = ", ".join(f"'{p}'" for p in CACHE_PROVIDERS)
 
 

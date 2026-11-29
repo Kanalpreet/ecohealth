@@ -49,12 +49,14 @@ class ProviderHttpClient:
         retry: RetryPolicy = RetryPolicy(),
         rate_limiter: SlidingWindowRateLimiter | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        timeout: httpx.Timeout | None = None,
     ) -> None:
         self.provider = provider
         self._client = client
         self._retry = retry
         self._rate_limiter = rate_limiter
         self._sleep = sleep
+        self._timeout = timeout  # None = the shared client's timeout
 
     async def get_json(
         self, url: str, params: Mapping[str, Any] | None = None, headers: Mapping[str, str] | None = None
@@ -66,7 +68,8 @@ class ProviderHttpClient:
                 self._rate_limiter.acquire()
             retry_after = None
             try:
-                response = await self._client.get(url, params=params, headers=headers)
+                extra = {"timeout": self._timeout} if self._timeout is not None else {}
+                response = await self._client.get(url, params=params, headers=headers, **extra)
             except httpx.TimeoutException:
                 last_reason = "timeout"
             except httpx.TransportError as exc:

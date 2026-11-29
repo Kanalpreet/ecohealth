@@ -15,6 +15,7 @@ PLAUSIBLE_RANGES: dict[str, tuple[float, float]] = {
     "wind_direction_deg": (0.0, 360.0),
     "uv_index": (0.0, 25.0),
     "precipitation_mm": (0.0, 500.0),
+    "precipitation_sum_mm": (0.0, 2500.0),  # daily sum (world record ~1,825 mm)
     "pm2_5": (0.0, 3000.0),
     "pm10": (0.0, 5000.0),
     "no2": (0.0, 5000.0),

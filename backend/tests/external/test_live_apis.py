@@ -75,3 +75,27 @@ def test_openaq_live():
     distances = [s.distance_km for s in report.stations]
     assert distances == sorted(distances) and all(d <= 25 for d in distances)
     assert all(s.has_fresh_data for s in report.stations)
+
+
+# ---- Travel Mode (Trip Health Plan) ----
+
+LEH = (34.15, 77.6)
+
+
+def test_open_meteo_historical_live():
+    require_host("archive-api.open-meteo.com")
+    normals = call(lambda s: s.historical.get_climate_normals(*LEH))
+    assert len(normals.years) == 5
+    assert len(normals.days) >= 365
+    june = next(d for d in normals.days if (d.month, d.day) == (6, 15))
+    assert june.min_c is not None and june.max_c is not None and june.min_c < june.max_c
+
+
+def test_overpass_hospitals_live():
+    require_host("overpass-api.de")
+    try:
+        report = call(lambda s: s.hospitals.get_hospitals(*LEH))
+    except Exception as exc:  # noqa: BLE001 - the public Overpass server is often busy
+        pytest.skip(f"Overpass unavailable ({type(exc).__name__})")
+    assert report.radius_km in (30.0, 60.0)
+    assert all(h.name and -90 <= h.latitude <= 90 for h in report.hospitals)
