@@ -5,9 +5,11 @@ from typing import Literal, Self
 from pydantic import AwareDatetime, BaseModel, EmailStr, Field, SecretStr, field_validator, model_validator
 
 from app.core.constants import PASSWORD_MAX_LENGTH
+from app.schemas.alert import AlertExport, AlertSettingsRead
 from app.schemas.common import InputSchema
 from app.schemas.family_member import FamilyMemberRead
 from app.schemas.routine import RoutineRead
+from app.schemas.trip import TripRead
 from app.schemas.user import UserCreate, UserRead
 
 
@@ -45,11 +47,14 @@ class MemberExport(FamilyMemberRead):
 
 
 class UserExport(BaseModel):
-    """GET /me/export: all of the user's data. No password hash, no tokens."""
+    """GET /me/export: all of the user's data (DPDP). No password hash, no tokens."""
 
     exported_at: AwareDatetime
     user: UserRead
     members: list[MemberExport]
+    trips: list[TripRead]
+    alerts: list[AlertExport]
+    alert_settings: AlertSettingsRead
 
 
 class MessageResponse(BaseModel):
