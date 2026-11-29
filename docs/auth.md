@@ -107,8 +107,11 @@ emails exist. (Registration does reveal an existing email with 409: accepted for
 | POST | `/auth/logout` | revokes the refresh-token family; clears the cookie → 204 |
 | GET | `/me` | the current user (never the password hash) |
 | PATCH | `/me` | name, timezone, home location (rounded to 2 decimals, ~1 km) |
-| DELETE | `/me` | deletes the user and **all** their data (members, routines, tokens) → 204 |
-| GET | `/me/export` | all their data as JSON (profile, members, routines) |
+| DELETE | `/me` | deletes the user and **all** their data (members, routines, tokens, trips, alerts, alert settings) → 204 |
+| GET | `/me/export` | all their data as JSON (profile, members, routines, trips, alerts, alert settings) |
+| GET/PATCH | `/me/alert-settings` | alert settings (defaults if never changed), see docs/alerts.md |
+| CRUD | `/trips`, `/trips/{id}`; GET `/trips/{id}/plan` | Travel Mode (docs/travel.md); 404 for another user's trip |
+| GET | `/alerts`; POST `/alerts/{id}/feedback` | alert feed and feedback (docs/alerts.md); 404 for another user's alert |
 | CRUD | `/members`, `/members/{id}` | max **10** members per user |
 | CRUD | `/members/{id}/routines`, `/members/{id}/routines/{rid}` | max **20** routines per member |
 | GET | `/members/{id}/risk`, `/members/{id}/risk/hourly`, `/family/risk` | risk read APIs (see docs/risk-engine.md); 409 if no home location |

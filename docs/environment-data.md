@@ -116,6 +116,44 @@ are accepted). The last forecast hours may be `null` beyond the model horizon.
 `GET https://api.open-meteo.com/v1/elevation?latitude=..&longitude=..` →
 `{"elevation": [217.0]}` (metres above sea level, ~90 m resolution).
 
+### Historical weather (Travel Mode: seasonal estimate)
+
+`GET https://archive-api.open-meteo.com/v1/archive` (ERA5 reanalysis), client
+`OpenMeteoHistoricalClient.get_climate_normals(lat, lon)` → `ClimateNormals`.
+
+| Parameter | Value |
+|---|---|
+| `start_date` / `end_date` | 1 Jan of the first … 31 Dec of the last of the **last 5 complete years** (2021–2025 in 2026) |
+| `daily` | `temperature_2m_max, temperature_2m_min, precipitation_sum` |
+| `timezone` | `GMT` (daily values are UTC days) |
+
+Units checked: °C, mm. The client averages each calendar day (month, day) over the
+years; a day needs data from **at least 3 of the 5 years**, otherwise its mean is
+`null` (e.g. 29 February, which then falls back to 28 February in the plan). No UV
+index in the archive. One request covers every calendar day, so the cached result
+serves any trip date.
+
+## OpenStreetMap Overpass (Travel Mode: hospitals)
+
+`GET https://overpass-api.de/api/interpreter?data=<query>`, client
+`OverpassHospitalsClient.get_hospitals(lat, lon)` → `HospitalReport`. No key.
+
+```
+[out:json][timeout:25];nwr["amenity"="hospital"](around:30000,LAT,LON);out center tags;
+```
+
+- 30 km first; if no named hospital is found, one more query with 60 km.
+- Nodes use `lat/lon`, ways/relations `center`; elements without coordinates or a
+  `name` (`name:en` fallback) are skipped; duplicates removed; nearest 25 kept.
+- `phone` (or `contact:phone`): first number only, and only if it looks like a phone
+  number (digits, `+ ( ) - .` and spaces).
+- Fair use: identifying `User-Agent` (`EcoHealth/0.1 (climate-health awareness
+  prototype; non-commercial student project)`), at most **2 concurrent requests**
+  per process, 30-day cache per grid cell. The public server can take 20–40 s when
+  busy: Overpass has its own HTTP timeout (35 s read) and at most **2 attempts**.
+  A runtime-error `remark` (HTTP 200) is treated as unavailable.
+- Licence: **ODbL**. Attribution "© OpenStreetMap contributors" wherever shown.
+
 ## OpenAQ v3 (API key)
 
 - Key: `OPENAQ_API_KEY` in `backend/.env` (optional). Sent **only** in the

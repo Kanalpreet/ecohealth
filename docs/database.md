@@ -36,7 +36,29 @@ no user data) is described in [caching.md](caching.md).
 | `created_at` | timestamptz | `now()` |
 
 RLS enabled (no policies). `DELETE /me` removes the user; members, routines,
-refresh tokens and trips cascade in PostgreSQL.
+refresh tokens, trips, alerts and alert settings cascade in PostgreSQL.
+
+### Alerts (see [alerts.md](alerts.md))
+
+| Table | Column | Type | Notes |
+|---|---|---|---|
+| `alerts` | `id` | UUID PK | |
+| | `user_id` | UUID FK → users.id | `ON DELETE CASCADE` |
+| | `type` | varchar(16) | CHECK in `air`, `weather`, `family`, `travel` |
+| | `level` | varchar(16) | CHECK in the risk levels `Low` … `Dangerous` |
+| | `title`, `body` | varchar(120), varchar(1000) | |
+| | `member_ids` | uuid[] | default `{}`; no FK (deleted members simply stop matching) |
+| | `trip_id` | UUID FK → trips.id, nullable | `ON DELETE SET NULL`; indexed |
+| | `dedupe_key` | varchar(200), nullable | **UNIQUE (user_id, dedupe_key)**; NULLs never conflict |
+| | `created_at` | timestamptz | `now()` |
+| | `useful`, `feedback_at` | boolean, timestamptz (nullable) | CHECK both NULL or both set |
+| | | | index `(user_id, created_at DESC, id)` for the feed |
+| `user_alert_settings` | `user_id` | UUID PK, FK → users.id | `ON DELETE CASCADE`; missing row = defaults |
+| | `daily_brief_email`, `browser_push` | boolean | defaults `true`, `false` |
+| | `quiet_start`, `quiet_end` | time | defaults 22:00, 06:00 (local, `User.timezone`) |
+| | `created_at`, `updated_at` | timestamptz | `updated_at` trigger |
+
+RLS enabled on both (no policies). Migration `f42b83f683ab`.
 
 ### Trips (Travel Mode, see [travel.md](travel.md))
 
