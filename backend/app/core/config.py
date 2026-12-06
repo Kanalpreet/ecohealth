@@ -100,6 +100,57 @@ class Settings(BaseSettings):
     # believed (per-IP login limit). "localhost" = 127.0.0.1 and ::1 (the Vite dev proxy).
     trusted_proxies: str = "localhost"
 
+    # ---- AI foundation (go A1), see docs/ai.md ----
+    # false = every advice request gets the deterministic template advice (no LLM call at all).
+    ai_enabled: bool = True
+    # Comma-separated, tried in this order. A provider without a key (or an unreachable
+    # Ollama) is skipped automatically.
+    llm_provider_order: str = "groq,gemini,ollama"
+    groq_model: str = "openai/gpt-oss-120b"
+    gemini_model: str = "gemini-3.5-flash-lite"
+    ollama_model: str = "llama3.2:3b"
+    groq_api_key: SecretStr | None = None
+    gemini_api_key: SecretStr | None = None
+    ollama_base_url: str = "http://localhost:11434"
+    llm_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
+    llm_max_output_tokens: int = Field(default=1024, ge=64, le=8192)
+    llm_temperature: float = Field(default=0.2, ge=0.0, le=1.0)
+    # Retries per provider for timeouts / HTTP 429 / 5xx only (never for auth or other 4xx).
+    llm_max_retries: int = Field(default=2, ge=0, le=5)
+    # Usage limits: one "run" = one advice generation (all agent calls inside it). Over the
+    # limit -> template advice, not an error. Days are UTC calendar days.
+    ai_user_daily_run_limit: int = Field(default=10, ge=0, le=1000)
+    ai_global_daily_run_limit: int = Field(default=500, ge=0, le=100_000)
+    # Langfuse cloud tracing: on only when both keys are set and this is true.
+    langfuse_enabled: bool = True
+    langfuse_public_key: SecretStr | None = None
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_base_url: str = "https://cloud.langfuse.com"
+    # false = traces keep only timings, models, tokens and tags; prompt/response text is redacted.
+    langfuse_capture_content: bool = True
+
+    @property
+    def llm_providers(self) -> list[str]:
+        return [p.strip().lower() for p in self.llm_provider_order.split(",") if p.strip()]
+
+    @field_validator("llm_provider_order")
+    @classmethod
+    def provider_order_is_valid(cls, value: str) -> str:
+        names = [p.strip().lower() for p in value.split(",") if p.strip()]
+        unknown = sorted(set(names) - {"groq", "gemini", "ollama"})
+        if unknown:
+            raise ValueError(f"LLM_PROVIDER_ORDER has unknown provider(s): {', '.join(unknown)}")
+        if len(names) != len(set(names)):
+            raise ValueError("LLM_PROVIDER_ORDER lists a provider twice")
+        return value
+
+    @field_validator(
+        "groq_api_key", "gemini_api_key", "langfuse_public_key", "langfuse_secret_key", mode="before"
+    )
+    @classmethod
+    def blank_ai_key_means_unset(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]

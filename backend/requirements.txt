@@ -18,6 +18,13 @@ SQLAlchemy==2.1.9
 psycopg[binary]==3.3.9
 alembic==1.20.1
 
+# ---- AI foundation (go A1, docs/ai.md) ----
+langchain-core==1.8.5
+langchain-groq==1.2.1  # Groq (first provider)
+langchain-google-genai==4.5.3  # Gemini (second provider)
+langchain-ollama==1.2.0  # local Ollama (last fallback)
+langfuse==5.2.0  # optional tracing (LangChain callback)
+
 # ---- Testing ----
 pytest==9.2.0
 httpx==0.29.0  # used by FastAPI's TestClient
