@@ -20,6 +20,17 @@ def refresh_cookie(response) -> str | None:
     return response.cookies.get(COOKIE)
 
 
+def post_refresh(client, token: str):
+    """POST /auth/refresh presenting exactly `token`, independent of cookie-jar behaviour.
+
+    Setting a cookie in the jar next to one the server set gives two same-named cookies
+    (different domains); which one the server reads depends on the HTTP client's jar order
+    (httpx vs httpx2 differ). So the jar is emptied and the Cookie header is set directly.
+    """
+    client.cookies.clear()
+    return client.post("/auth/refresh", headers={"Cookie": f"{COOKIE}={token}"})
+
+
 def set_cookie_header(response) -> str:
     return next((v for k, v in response.headers.multi_items() if k.lower() == "set-cookie" and COOKIE in v), "")
 
@@ -68,8 +79,7 @@ def test_register_login_refresh_logout_flow(client, db_session):
     assert r.status_code == 204
     assert 'ecohealth_refresh=""' in set_cookie_header(r) or "max-age=0" in set_cookie_header(r).lower()
 
-    client.cookies.set(COOKIE, second_refresh, path="/auth")
-    assert client.post("/auth/refresh").status_code == 401  # family revoked by logout
+    assert post_refresh(client, second_refresh).status_code == 401  # family revoked by logout
 
 
 def test_wrong_password_and_unknown_email_give_the_same_401(client):
@@ -114,11 +124,11 @@ def test_refresh_token_reuse_revokes_the_whole_family(client, db_session):
     second = refresh_cookie(client.post("/auth/refresh"))  # first is now rotated (revoked)
     assert second and second != first
 
-    client.cookies.set(COOKIE, first, path="/auth")  # an attacker replays the old token
-    assert client.post("/auth/refresh").status_code == 401
+    replay = post_refresh(client, first)  # an attacker replays the old token
+    assert replay.status_code == 401
+    assert refresh_cookie(replay) in (None, "")  # no new token issued; the cookie is cleared
 
-    client.cookies.set(COOKIE, second, path="/auth")  # the legitimate newest token is dead too
-    assert client.post("/auth/refresh").status_code == 401
+    assert post_refresh(client, second).status_code == 401  # the legitimate newest token is dead too
 
     family = db_session.execute(
         select(RefreshToken).where(RefreshToken.token_hash == hash_refresh_token(second))
@@ -127,10 +137,31 @@ def test_refresh_token_reuse_revokes_the_whole_family(client, db_session):
     assert len(statuses) == 2 and all(s is not None for s in statuses)
 
 
+def test_reuse_after_several_rotations_rejects_the_newest_token(client, db_session):
+    """Regression: replaying ANY older token (explicit Cookie header) kills the newest one too."""
+    email = unique_email()
+    register(client, email)
+    tokens = [refresh_cookie(login(client, email))]
+    for _ in range(2):
+        r = post_refresh(client, tokens[-1])
+        assert r.status_code == 200
+        tokens.append(refresh_cookie(r))
+    assert len(set(tokens)) == 3
+
+    assert post_refresh(client, tokens[0]).status_code == 401  # reuse of the oldest token
+    assert post_refresh(client, tokens[-1]).status_code == 401  # newest token of the family rejected
+    assert post_refresh(client, tokens[1]).status_code == 401
+
+    family = db_session.execute(
+        select(RefreshToken).where(RefreshToken.token_hash == hash_refresh_token(tokens[-1]))
+    ).scalar_one().family_id
+    revoked = db_session.execute(select(RefreshToken.revoked_at).where(RefreshToken.family_id == family)).scalars().all()
+    assert len(revoked) == 3 and all(r is not None for r in revoked)  # the rejected replays issued nothing new
+
+
 def test_refresh_without_or_with_unknown_cookie_is_401(client):
     assert client.post("/auth/refresh").status_code == 401
-    client.cookies.set(COOKIE, "not-a-real-token", path="/auth")
-    assert client.post("/auth/refresh").status_code == 401
+    assert post_refresh(client, "not-a-real-token").status_code == 401
 
 
 def test_expired_refresh_token_is_rejected(client, db_session):
