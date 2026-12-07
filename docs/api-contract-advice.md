@@ -96,7 +96,7 @@ Daily family advice for the signed-in user (Home Mode).
   "valid_until": "2026-11-29T09:00:00Z",
   "disclaimer": "EcoHealth is a risk-awareness tool, not medical advice and not a diagnosis. ...",
   "prompt_version": "a3-1.0.0",
-  "engine_version": "1.1.0",
+  "engine_version": "1.1.1",
   "template_version": "1.0.0",
   "notes": []
 }
@@ -118,7 +118,7 @@ Template advice (AI off, over its limit or failing) has the same shape:
   "valid_until": "2026-11-29T09:00:00Z",
   "disclaimer": "EcoHealth is a risk-awareness tool, not medical advice and not a diagnosis. ...",
   "prompt_version": null,
-  "engine_version": "1.1.0",
+  "engine_version": "1.1.1",
   "template_version": "1.0.0",
   "notes": ["Showing standard advice based on the risk engine (AI-written advice is not available right now)."]
 }
@@ -187,7 +187,7 @@ Advice for one trip, built on the Trip Health Plan (`GET /trips/{id}/plan`, see
   "valid_until": "2026-11-29T09:00:00Z",
   "disclaimer": "EcoHealth is a risk-awareness tool, not medical advice and not a diagnosis. ...",
   "prompt_version": null,
-  "engine_version": "1.1.0",
+  "engine_version": "1.1.1",
   "plan_version": "1.0.0",
   "template_version": "1.0.0",
   "notes": ["Showing standard advice based on the risk engine (AI-written advice is not available right now)."]

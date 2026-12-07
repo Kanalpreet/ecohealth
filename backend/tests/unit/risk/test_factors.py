@@ -182,6 +182,24 @@ def test_combine_caps_at_100_and_handles_zero():
     assert score == 0 and contributions == {"heat": 0.0}
 
 
+def test_combine_ignores_subscores_below_reporting_precision():
+    # 0.00004 is reported as sub_score 0.0, so it must not take a share (engine 1.1.0 bug).
+    _, _, contributions = fx.combine({"air_quality": 0.00004, "heat": 0.0}, {}, 1.0, 1.0)
+    assert contributions == {"air_quality": 0.0, "heat": 0.0}
+    _, _, contributions = fx.combine({"air_quality": 0.00004, "heat": 0.2}, {}, 1.0, 1.0)
+    assert contributions == {"air_quality": 0.0, "heat": 100.0}
+
+
+def test_round_contributions_sums_to_exactly_100():
+    thirds = {"heat": 100 / 3, "uv": 100 / 3, "cold": 100 / 3}
+    rounded = fx.round_contributions(thirds)
+    assert sum(rounded.values()) == pytest.approx(100, abs=1e-9)
+    assert sorted(rounded.values()) == [33.33, 33.33, 33.34]
+    sevenths = {f: 100 / 7 for f in ("a", "b", "c", "d", "e", "f", "g")}
+    assert sum(fx.round_contributions(sevenths).values()) == pytest.approx(100, abs=1e-9)
+    assert fx.round_contributions({"heat": 0.0, "uv": 0.0}) == {"heat": 0.0, "uv": 0.0}
+
+
 @pytest.mark.parametrize(
     ("score", "level"),
     [(0, "Low"), (19, "Low"), (20, "Moderate"), (39, "Moderate"), (40, "High"), (59, "High"), (60, "Very High"),

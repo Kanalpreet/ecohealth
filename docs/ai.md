@@ -141,7 +141,7 @@ Example context (synthetic family, Delhi smog; shortened):
 
 ```json
 {
-  "context": "home", "area": "New Delhi", "generated_at": "2026-03-01T06:00:00Z", "engine_version": "1.1.0",
+  "context": "home", "area": "New Delhi", "generated_at": "2026-03-01T06:00:00Z", "engine_version": "1.1.1",
   "members": [
     {"label": "Member 1", "age": 34, "age_group": "adult", "conditions": ["asthma"], "sensitivity": 1.0,
      "level": "Very High", "score": 70, "top_factors": ["air_quality", "cold"],

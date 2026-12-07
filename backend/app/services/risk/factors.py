@@ -153,11 +153,29 @@ def combine(
     raw = sum(weighted.values())
     total = sensitivity * age_mod * raw
     score = int(math.floor(100.0 * min(1.0, max(0.0, total)) + 0.5))  # round half up
-    if raw > 0:
-        contributions = {f: 100.0 * v / raw for f, v in weighted.items()}
+    # Shares use the sub-scores as reported (rounded), so they agree with the response:
+    # if every reported sub-score is 0, every share is 0.
+    shares = {f: weights[f] * round(s, cfg.SUBSCORE_DECIMALS) for f, s in subscores.items()}
+    share_total = sum(shares.values())
+    if share_total > cfg.CONTRIBUTION_EPSILON:
+        contributions = {f: 100.0 * v / share_total for f, v in shares.items()}
     else:
         contributions = {f: 0.0 for f in subscores}
     return score, weights, contributions
+
+
+def round_contributions(contributions: dict[FactorName, float]) -> dict[FactorName, float]:
+    """Round shares for reporting so they still sum to exactly 100 (or stay all 0).
+
+    The rounding remainder goes to the largest share (largest absolute change is a few 0.01).
+    """
+    rounded = {f: round(v, cfg.CONTRIBUTION_DECIMALS) for f, v in contributions.items()}
+    if not any(v > 0 for v in contributions.values()):
+        return {f: 0.0 for f in contributions}
+    largest = max(contributions, key=lambda f: contributions[f])
+    remainder = 100.0 - sum(rounded.values())
+    rounded[largest] = round(rounded[largest] + remainder, cfg.CONTRIBUTION_DECIMALS)
+    return rounded
 
 
 def level_for(score: float) -> LevelName:

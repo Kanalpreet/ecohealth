@@ -10,7 +10,14 @@ Change ENGINE_VERSION whenever any value or formula changes.
 from typing import Final, Literal
 
 # 1.1.0: altitude is a trip-level risk, excluded from hourly scores / safe windows / routines.
-ENGINE_VERSION: Final = "1.1.0"
+# 1.1.1: contributions computed from the reported (rounded) sub-scores; exactly 100 % or all 0.
+ENGINE_VERSION: Final = "1.1.1"
+
+# Reporting precision (design choice). Contributions are shares of the REPORTED sub-scores,
+# so a factor shown as sub_score 0 never carries a share.
+SUBSCORE_DECIMALS: Final = 4
+CONTRIBUTION_DECIMALS: Final = 2
+CONTRIBUTION_EPSILON: Final = 1e-9  # weighted total at or below this = no factor of concern
 
 Breakpoints = tuple[tuple[float, float], ...]  # (input value, output value), ascending inputs
 
