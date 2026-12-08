@@ -120,18 +120,44 @@ function StepTitle({ id, title, text }) {
   )
 }
 
-/** Step 2: the signed-up person's own "self" member (age, conditions, notes, routines). */
+/** "Bad request: relation: Extra inputs are not permitted" — the server's own words for an Alert. */
+function serverMessage(error) {
+  const details = Object.entries(error?.fieldErrors || {}).map(([field, msg]) => `${field.replaceAll('_', ' ')}: ${msg}`)
+  return [error?.message || 'Something went wrong. Please try again.', ...details].join(' · ')
+}
+
+/**
+ * Step 2: the signed-in person's own "self" member, always shown as a form (name prefilled
+ * from the account, age, conditions from GET /conditions, other health information, routines).
+ * - A member with is_self exists: the form edits it (PATCH /members/{id}) and routines can be
+ *   added right here; Continue moves on once the age is saved.
+ * - None yet: the form's "Continue" creates it (POST /members with relation "self") and moves
+ *   on. If that fails, the server's error message is shown above the form.
+ */
 function AboutYouStep({ onDone }) {
   const { toast } = useToast()
+  const { user } = useAuth()
   const members = useMembers()
   const m = useMemberMutations()
   const self = (members.data || []).find((member) => member.is_self)
   const [suggestFor, setSuggestFor] = useState(null)
+  const [createError, setCreateError] = useState(null)
 
   async function save(body) {
     const saved = await m.update.mutateAsync({ id: self.id, changes: body })
     toast({ tone: 'success', title: 'Your profile is saved' })
     setSuggestFor(saved?.condition_suggestions?.length ? saved : null)
+  }
+
+  async function createAndContinue(body) {
+    setCreateError(null)
+    try {
+      await m.create.mutateAsync({ ...body, relation: 'self' })
+      toast({ tone: 'success', title: 'Your profile is saved' })
+      onDone()
+    } catch (error) {
+      setCreateError(serverMessage(error))
+    }
   }
 
   return (
@@ -142,13 +168,8 @@ function AboutYouStep({ onDone }) {
         text="Your age and health shape your personal risk. You can add your daily routines too."
       />
       {members.isLoading && <Skeleton className="h-72 w-full" />}
-      {!members.isLoading && !self && (
-        <Alert>
-          Your own profile isn't available yet. You can add yourself in the next step and fill this in later on the
-          Family page.
-        </Alert>
-      )}
-      {self && (
+
+      {!members.isLoading && self && (
         <>
           {suggestFor && <ConditionSuggestions member={suggestFor} onDone={() => setSuggestFor(null)} />}
           <div className="rounded-card border border-line bg-surface p-5 sm:p-6">
@@ -157,14 +178,29 @@ function AboutYouStep({ onDone }) {
           <div className="rounded-card border border-line bg-surface p-5 sm:p-6">
             <RoutineEditor memberId={self.id} memberName={self.name} />
           </div>
+          <div className="flex justify-end">
+            <Button icon={ArrowRight} onClick={onDone} disabled={self.age == null} className="rounded-pill px-8">
+              Continue
+            </Button>
+          </div>
+          {self.age == null && <p className="-mt-4 text-right text-sm text-muted">Save your age to continue.</p>}
         </>
       )}
-      <div className="flex justify-end">
-        <Button icon={ArrowRight} onClick={onDone} disabled={Boolean(self) && self.age == null} className="rounded-pill px-8">
-          Continue
-        </Button>
-      </div>
-      {self && self.age == null && <p className="-mt-4 text-right text-sm text-muted">Save your age to continue.</p>}
+
+      {!members.isLoading && !self && (
+        <>
+          {createError && <Alert>{createError}</Alert>}
+          <div className="rounded-card border border-line bg-surface p-5 sm:p-6">
+            <MemberForm
+              member={{ name: user?.name || '', age: '', conditions: [], health_notes: '' }}
+              isSelf
+              onSubmit={createAndContinue}
+              submitLabel="Continue"
+            />
+          </div>
+          <p className="text-sm text-muted">You can add your daily routines on the Family page after this step.</p>
+        </>
+      )}
     </section>
   )
 }
