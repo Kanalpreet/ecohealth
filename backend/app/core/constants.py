@@ -30,6 +30,21 @@ MAX_CONDITIONS = 10
 # Format only (e.g. "asthma", "heart_disease"). The approved list of
 # conditions is a product decision for the risk-engine milestone.
 CONDITION_CODE_PATTERN = r"^[a-z][a-z0-9_]*$"
+# Phase 1: who the member is to the account holder. "self" = the account holder
+# (exactly one per user, created at registration; see docs/api-contract-phase1.md).
+Relation = Literal[
+    "self", "father", "mother", "spouse", "son", "daughter", "brother", "sister",
+    "grandfather", "grandmother", "other",
+]
+RELATIONS: tuple[str, ...] = get_args(Relation)
+RELATION_MAX_LENGTH = 16
+HEALTH_NOTES_MAX_LENGTH = 300
+MAX_CONDITION_SUGGESTIONS = 5
+
+# ---- Emergency card (Phase 1) ----
+MAX_EMERGENCY_CONTACTS = 3
+PHONE_MAX_LENGTH = 20
+PHONE_PATTERN = r"^\+?[0-9][0-9 ()-]{5,18}[0-9]$"
 
 # ---- Time zones ----
 # IANA name (e.g. "Asia/Kolkata"). Routine start times are local clock times

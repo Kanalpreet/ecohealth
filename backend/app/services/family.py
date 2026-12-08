@@ -8,6 +8,7 @@ import uuid
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.constants import MAX_CONDITIONS
 from app.models import FamilyMember, Routine, User
 
 MAX_MEMBERS_PER_USER = 10
@@ -22,11 +23,20 @@ class LimitReachedError(Exception):
     pass
 
 
+class SelfMemberError(Exception):
+    """Not allowed on your own profile (delete it, change its relation)."""
+
+
 # ---- members ----
 
 
 def list_members(db: Session, user: User, with_routines: bool = False) -> list[FamilyMember]:
-    stmt = select(FamilyMember).where(FamilyMember.user_id == user.id).order_by(FamilyMember.created_at)
+    # Your own profile (the self member) first, then in the order they were added.
+    stmt = (
+        select(FamilyMember)
+        .where(FamilyMember.user_id == user.id)
+        .order_by(FamilyMember.is_self.desc(), FamilyMember.created_at, FamilyMember.id)
+    )
     if with_routines:
         stmt = stmt.options(selectinload(FamilyMember.routines))
     return list(db.execute(stmt).scalars())
@@ -42,8 +52,20 @@ def get_member(db: Session, user: User, member_id: uuid.UUID, with_routines: boo
     return member
 
 
+def create_self_member(db: Session, user: User, age: int | None = None) -> FamilyMember:
+    """Your own profile: created at registration from the account name (edited like any member)."""
+    member = FamilyMember(user_id=user.id, name=user.name, age=age, relation="self", is_self=True)
+    db.add(member)
+    db.flush()
+    return member
+
+
 def create_member(db: Session, user: User, data: dict) -> FamilyMember:
-    count = db.execute(select(func.count()).select_from(FamilyMember).where(FamilyMember.user_id == user.id)).scalar_one()
+    # The self member does not count towards the limit of family members.
+    count = db.execute(
+        select(func.count()).select_from(FamilyMember)
+        .where(FamilyMember.user_id == user.id, FamilyMember.is_self.is_(False))
+    ).scalar_one()
     if count >= MAX_MEMBERS_PER_USER:
         raise LimitReachedError(f"A maximum of {MAX_MEMBERS_PER_USER} family members is allowed")
     member = FamilyMember(user_id=user.id, **data)
@@ -53,8 +75,31 @@ def create_member(db: Session, user: User, data: dict) -> FamilyMember:
 
 
 def update_member(db: Session, member: FamilyMember, changes: dict) -> FamilyMember:
+    if member.is_self and changes.get("relation", "self") != "self":
+        raise SelfMemberError("The relation of your own profile cannot be changed")
+    if "health_notes" in changes:
+        changes["health_notes"] = changes["health_notes"] or None
+        if changes["health_notes"] != member.health_notes:
+            changes["condition_suggestions"] = []  # refilled by the suggestion step
     for field, value in changes.items():
         setattr(member, field, value)
+    db.flush()
+    return member
+
+
+def delete_member(db: Session, member: FamilyMember) -> None:
+    if member.is_self:
+        raise SelfMemberError("Your own profile cannot be deleted (delete the account instead)")
+    db.delete(member)  # routines cascade in PostgreSQL
+
+
+def accept_suggestions(db: Session, member: FamilyMember, codes: list[str]) -> FamilyMember:
+    """Add the accepted suggested codes to conditions; drop them from the suggestions.
+    Codes that were not suggested are ignored."""
+    suggested = {s.get("code") for s in member.condition_suggestions or []}
+    accepted = [c for c in codes if c in suggested]
+    member.conditions = list(dict.fromkeys([*member.conditions, *accepted]))[:MAX_CONDITIONS]
+    member.condition_suggestions = [s for s in member.condition_suggestions or [] if s.get("code") not in accepted]
     db.flush()
     return member
 

@@ -18,6 +18,8 @@ from app.services.risk.risk_config import FactorName, LevelName
 MIN_ACTIONS = 2
 MAX_ACTIONS = 5
 MAX_ACTION_LENGTH = 200
+MIN_DOS, MAX_DOS = 2, 4  # Phase 1: short "Do" list per member
+MIN_DONTS, MAX_DONTS = 1, 3  # Phase 1: short "Don't" list per member
 MAX_WHY_LENGTH = 600
 MAX_SUMMARY_LENGTH = 600
 
@@ -37,6 +39,8 @@ class SourceRef(BaseModel):
 class MemberAdviceDraft(BaseModel):
     label: str = Field(max_length=40, description="The member label exactly as given in the context, e.g. 'Member 1'.")
     actions: list[str] = Field(min_length=MIN_ACTIONS, max_length=MAX_ACTIONS)
+    dos: list[str] = Field(min_length=MIN_DOS, max_length=MAX_DOS, description="2-4 short things to do, each starting with a verb.")
+    donts: list[str] = Field(min_length=MIN_DONTS, max_length=MAX_DONTS, description="1-3 short things to avoid, each starting with \"Don't\" or \"Avoid\".")
     why: str = Field(min_length=10, max_length=MAX_WHY_LENGTH)
     source_ids: list[str] = Field(default_factory=list, max_length=5, description="Ids of the approved sources used.")
 
@@ -56,6 +60,9 @@ class MemberAdviceCard(BaseModel):
     score: int | None  # from the risk engine
     top_factors: list[FactorName]  # from the risk engine
     actions: list[str] = Field(min_length=MIN_ACTIONS, max_length=MAX_ACTIONS)
+    # Phase 1. Empty only in advice stored before Phase 1 (new advice always has 2-4 / 1-3).
+    dos: list[str] = Field(default_factory=list, max_length=MAX_DOS)
+    donts: list[str] = Field(default_factory=list, max_length=MAX_DONTS)
     why: str
     sources: list[SourceRef]
 

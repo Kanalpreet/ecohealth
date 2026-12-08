@@ -9,10 +9,14 @@ Change ENGINE_VERSION whenever any value or formula changes.
 
 from typing import Final, Literal
 
+from app.services.risk.conditions_config import engine_multipliers
+
 # 1.1.0: altitude is a trip-level risk, excluded from hourly scores / safe windows / routines.
 # 1.1.1: contributions computed from the reported (rounded) sub-scores; exactly 100 % or all 0.
 # 1.2.0: travel context, altitude applied: cold sub-score capped (COLD_SUBSCORE_CAP_WITH_ALTITUDE).
-ENGINE_VERSION: Final = "1.2.0"
+# 1.3.0: condition catalog (conditions_config.py): 7 new climate-sensitive codes (NEEDS MEDICAL
+#        REVIEW); a member without an age gets no age adjustment (modifier 1.0, warning).
+ENGINE_VERSION: Final = "1.3.0"
 
 # Reporting precision (design choice). Contributions are shares of the REPORTED sub-scores,
 # so a factor shown as sub_score 0 never carries a share.
@@ -132,19 +136,16 @@ BASE_WEIGHTS: Final[dict[FactorName, float]] = {
 # is used (no stacking). Pathways: GINA 2024 (asthma), GOLD 2024 (COPD), AHA
 # statement Brook et al. 2010 + WHO heat & health (heart disease), CDC/WHO heat &
 # health (diabetes), WHO heat & health + NDMA heat-wave guidelines (pregnancy).
-CONDITION_MULTIPLIERS: Final[dict[str, dict[FactorName, float]]] = {
-    "none": {},
-    "asthma": {"air_quality": 1.5, "heat": 1.1, "cold": 1.3, "temperature_swing": 1.2, "altitude": 1.2},
-    "copd": {"air_quality": 1.6, "heat": 1.2, "cold": 1.4, "temperature_swing": 1.2, "altitude": 1.5},
-    "heart_disease": {"air_quality": 1.4, "heat": 1.4, "cold": 1.4, "temperature_swing": 1.2, "altitude": 1.4},
-    "diabetes": {"air_quality": 1.1, "heat": 1.3, "cold": 1.1},
-    "pregnancy": {"air_quality": 1.2, "heat": 1.3, "altitude": 1.3},
-}
+# Built from the condition catalog (conditions_config.py); the original five codes keep
+# these exact values there.
+CONDITION_MULTIPLIERS: Final[dict[str, dict[FactorName, float]]] = {"none": {}, **engine_multipliers()}  # type: ignore[dict-item]
 
 # Age modifier a: (minimum age, modifier), ascending. WHO heat-health guidance,
 # NDMA heat-wave guidelines and CPCB AQI health statements name young children
 # and older adults as vulnerable; the values are design choices.
 AGE_MODIFIERS: Final[tuple[tuple[int, float], ...]] = ((0, 1.30), (5, 1.15), (12, 1.00), (65, 1.20), (75, 1.35))
+# Age not given (e.g. the account holder's own profile before they add it): no adjustment.
+AGE_UNKNOWN_MODIFIER: Final = 1.0
 
 # ---------------------------------------------------------------------------
 # Levels (lower bound of each level, ascending).

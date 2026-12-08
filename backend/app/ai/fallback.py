@@ -11,7 +11,10 @@ from typing import Any
 
 from app.ai import fallback_config as cfg
 from app.ai.context import APPROVED_CONDITIONS, PseudonymMap, age_group, build_pseudonyms
-from app.ai.schemas import MAX_ACTIONS, MIN_ACTIONS, FamilyAdvice, MemberAdviceCard, SourceRef, TripAdvice
+from app.ai.schemas import (
+    MAX_ACTIONS, MAX_DONTS, MAX_DOS, MIN_ACTIONS, FamilyAdvice, MemberAdviceCard, SourceRef, TripAdvice,
+)
+from app.services.risk.conditions_config import CONDITIONS
 from app.services.risk import RiskAssessment
 from app.services.risk.risk_config import LEVEL_ORDER
 
@@ -73,6 +76,41 @@ def member_actions(
     return actions, sources
 
 
+def member_dos_donts(
+    level: str | None, top_factors: Sequence[str], actions: Sequence[str]
+) -> tuple[list[str], list[str], list[str]]:
+    """(2-4 dos, 1-3 donts, source ids). Dos are the member's first actions; donts come
+    from the top factors (Moderate or above), always ending with the general line."""
+    dos = list(actions)[:MAX_DOS]
+    for text in cfg.GENERAL_ACTIONS:
+        if len(dos) >= 2:
+            break
+        if text not in dos:
+            dos.append(text)
+    donts: list[str] = []
+    sources: list[str] = []
+    if _at_least(level, "Moderate"):
+        for factor in list(top_factors)[:MAX_DONTS - 1]:
+            item = cfg.FACTOR_DONTS.get(factor)
+            if item and item[0] not in donts:
+                donts.append(item[0])
+                if item[1] and item[1] not in sources:
+                    sources.append(item[1])
+    donts.append(cfg.GENERAL_DONT)
+    return dos, donts[:MAX_DONTS], sources
+
+
+def condition_reason(code: str) -> str | None:
+    """Template reason for an approved code (catalog-based for codes added in Phase 1)."""
+    if code in cfg.CONDITION_REASONS:
+        return cfg.CONDITION_REASONS[code]
+    spec = CONDITIONS.get(code)
+    if spec is None:
+        return None
+    factors = [cfg.FACTOR_LABELS.get(f, f) if f != "humidity" else "humidity" for f, s in spec.factors.items() if s != "low"]
+    return f"{spec.label.lower()} can be affected by {_join(factors)}" if factors else None
+
+
 def _factor_detail(factor: str, inputs: Mapping[str, Any]) -> str:
     label = cfg.FACTOR_LABELS.get(factor, factor)
     if factor == "air_quality" and inputs.get("aqi") is not None:
@@ -104,7 +142,7 @@ def member_why(
     parts = [f"Level {level} (score {score})."]
     if top_factors:
         parts.append(f"Main factors: {_join([_factor_detail(f, inputs) for f in top_factors])}.")
-    reasons = [cfg.CONDITION_REASONS[c] for c in conditions if c in cfg.CONDITION_REASONS]
+    reasons = [r for r in (condition_reason(c) for c in conditions) if r]
     if age is not None and age_group(age) in VULNERABLE_AGE_GROUPS:
         reasons.append(f"age group ({age_group(age)}) increases sensitivity")
     if reasons:
@@ -154,9 +192,11 @@ def family_template_advice(
         conditions = [c for c in (m.conditions or []) if c in APPROVED_CONDITIONS]
         level, score, top = (a.level, a.score, list(a.top_factors)) if a else (None, None, [])
         actions, source_ids = member_actions(level, top, conditions, m.age)
+        dos, donts, dont_sources = member_dos_donts(level, top, actions)
+        source_ids += [s for s in dont_sources if s not in source_ids]
         cards.append(MemberAdviceCard(
             member_id=m.id, relation=pmap.label(m.id) or "Member", level=level, score=score, top_factors=top,
-            actions=actions,
+            actions=actions, dos=dos, donts=donts,
             why=member_why(level, score, top, a.inputs if a else {}, conditions, m.age, [x.factor for x in a.missing_factors] if a else []),
             sources=_sources(source_ids),
         ))
@@ -209,13 +249,16 @@ def trip_template_advice(
             where = f" at {places[t.worst_stop_position]}" if t.worst_stop_position in places else ""
             factors = _join([cfg.FACTOR_LABELS.get(f, f) for f in t.top_factors]) if t.top_factors else None
             why = f"Highest level on this trip: {t.level} (score {t.score}){where}" + (f", mainly from {factors}." if factors else ".")
-            reasons = [cfg.CONDITION_REASONS[c] for c in conditions if c in cfg.CONDITION_REASONS]
+            reasons = [r for r in (condition_reason(c) for c in conditions) if r]
             if reasons:
                 sentence = _join(reasons)
                 why += " " + sentence[0].upper() + sentence[1:] + "."
+        dos, donts, dont_sources = member_dos_donts(t.level, list(t.top_factors), actions)
+        source_ids += [s for s in dont_sources if s not in source_ids]
         cards.append(MemberAdviceCard(
             member_id=t.member_id, relation=pmap.label(t.member_id) or "Traveller", level=t.level, score=t.score,
-            top_factors=list(t.top_factors), actions=actions, why=why, sources=_sources(source_ids),
+            top_factors=list(t.top_factors), actions=actions, dos=dos, donts=donts, why=why,
+            sources=_sources(source_ids),
         ))
     summary = _summary([c.level for c in cards], [c.top_factors for c in cards]).replace("in the family today", "on this trip")
     if plan.altitude.risk_category in ("moderate", "high"):

@@ -22,9 +22,11 @@ from app.services.travel import season
 from app.services.travel.advice import build_warnings
 from app.services.travel.altitude import AltitudeAnalysis, analyse, stop_gains
 from app.services.travel.checklist import build_checklist
+from app.services.travel.legs import build_legs
 from app.services.travel.hospitals import HOSPITALS_UNAVAILABLE, NO_HOSPITALS_FOUND, nearest
 from app.services.travel.models import StopConditions, StopEnvironment, StopInput, TripInput
 from app.schemas.trip_plan import (
+    PlanLeg,
     PlanAirQuality,
     PlanAltitude,
     PlanAltitudeFlag,
@@ -393,7 +395,8 @@ def build_plan(trip: TripInput, envs: dict[int, StopEnvironment], now: datetime)
         ))
 
     warnings = build_warnings(trip.travellers, conditions, analysis.high_altitude)
-    checklist = build_checklist(trip.trip_type, trip.travellers, conditions, analysis.high_altitude)
+    months = {d.month for s in stops for d in s.dates}
+    checklist = build_checklist(trip.trip_type, trip.travellers, conditions, analysis.high_altitude, months)
 
     trip_basis = season.stop_basis(bases)  # type: ignore[arg-type]
     notes: list[str] = []
@@ -431,6 +434,7 @@ def build_plan(trip: TripInput, envs: dict[int, StopEnvironment], now: datetime)
         hospital_notes=hospital_notes,
         data_freshness=freshness,
         attributions=list(cfg.ATTRIBUTIONS),
+        legs=[PlanLeg(**leg.__dict__) for leg in build_legs(conditions)],
     )
 
 

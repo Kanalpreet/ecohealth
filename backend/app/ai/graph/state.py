@@ -20,16 +20,17 @@ class MemberInput:
 
     id: uuid.UUID
     name: str | None
-    age: int
+    age: int | None
     conditions: list[str]
     sensitivity: float = 1.0
     routines: list[RoutineInput] = field(default_factory=list)
+    relation: str | None = None  # pseudonym label source ("Father"); never the name
 
     @classmethod
     def from_orm(cls, member: Any) -> "MemberInput":
         return cls(
             id=member.id, name=member.name, age=member.age, conditions=list(member.conditions or []),
-            sensitivity=float(member.sensitivity),
+            sensitivity=float(member.sensitivity), relation=getattr(member, "relation", None),
             routines=[RoutineInput.model_validate(r) for r in (getattr(member, "routines", None) or [])],
         )
 

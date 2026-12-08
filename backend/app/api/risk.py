@@ -138,7 +138,7 @@ class MemberHourlyRiskResponse(BaseModel):
 class FamilyRiskCard(BaseModel):
     member_id: uuid.UUID
     name: str | None
-    age: int
+    age: int | None
     score: int
     level: LevelName
     top_factors: list[FactorName]

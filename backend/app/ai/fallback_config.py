@@ -13,7 +13,9 @@ from typing import Final
 
 from app.ai.schemas import SourceRef
 
-TEMPLATE_VERSION: Final = "1.1.0"  # 1.1.0 (A2): more sources, verified URLs, CDC title as published
+# 1.1.0 (A2): more sources, verified URLs, CDC title as published.
+# 1.2.0 (Phase 1): dos/donts per member; reasons for the new condition codes.
+TEMPLATE_VERSION: Final = "1.2.0"
 
 # How long advice stays valid (environment cache TTL is 30 min; forecasts change slowly).
 ADVICE_VALID_HOURS: Final = 3
@@ -187,5 +189,17 @@ CONDITION_REASONS: Final[dict[str, str]] = {
     "diabetes": "diabetes increases sensitivity to heat",
     "pregnancy": "pregnancy increases sensitivity to heat and air quality",
 }
+
+# Phase 1 "Don't" texts per top factor (level Moderate or above), paraphrasing the same
+# sources as FACTOR_ACTIONS. temperature_swing is OWN JUDGEMENT wording.
+FACTOR_DONTS: Final[dict[str, tuple[str, str | None]]] = {
+    "air_quality": ("Don't exercise hard outdoors while the air quality is poor.", "cpcb_aqi"),
+    "heat": ("Don't go out in the midday sun without water and a head cover.", "ndma_heat"),
+    "cold": ("Don't stay out in the early-morning or late-night cold without warm layers.", "ndma_cold"),
+    "temperature_swing": ("Don't leave home without an extra layer for the evening.", None),
+    "uv": ("Don't stay in direct midday sun without shade or sun protection.", "who_uv"),
+    "altitude": ("Don't go higher if anyone feels unwell at altitude.", "wms_altitude"),
+}
+GENERAL_DONT: Final = "Don't ignore feeling unwell: contact a qualified healthcare professional."
 
 TEMPLATE_NOTE: Final = "Showing standard advice based on the risk engine (AI-written advice is not available right now)."

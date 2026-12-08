@@ -1,5 +1,7 @@
 """/me: current user's profile, deletion, data export and alert settings."""
 
+import asyncio
+import logging
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Response, status
@@ -8,15 +10,29 @@ from sqlalchemy.orm import selectinload
 
 from app.api.auth import clear_refresh_cookie
 from app.api.deps import CurrentUser, DbDep, SettingsDep
+from app.api.trips import TravelEnvDep
 from app.models import Alert, FamilyMember
 from app.schemas.alert import AlertExport, AlertSettingsRead, AlertSettingsUpdate
 from app.schemas.auth import MemberExport, UserExport
 from app.schemas.user import UserRead, UserUpdate
 from app.schemas.advice import AdviceExport
+from app.schemas.health import EmergencyCard, EmergencyHospital
+from app.services.travel.hospitals import nearest
 from app.services import advice, alerts, trips
 from app.services.alerts import AlertSettingsError
 
 router = APIRouter(prefix="/me", tags=["me"])
+logger = logging.getLogger(__name__)
+
+HOSPITAL_TIMEOUT_SECONDS = 40.0  # Overpass can take 20-40 s on a cold cache (then cached 30 days)
+EMERGENCY_NOTE = (
+    "In an emergency in India call 112 (all emergencies) or 108 (ambulance in most states). "
+    "Hospitals are the nearest ones recorded in OpenStreetMap near your home area; distances are "
+    "straight-line estimates and details may be out of date, so confirm before you travel. "
+    "Hospital data © OpenStreetMap contributors (ODbL)."
+)
+NO_HOME_NOTE = "Set your home location to see the nearest hospitals."
+HOSPITALS_UNAVAILABLE_NOTE = "Hospital information is temporarily unavailable. Please try again later."
 
 
 @router.get("", response_model=UserRead)
@@ -82,3 +98,29 @@ def update_alert_settings(body: AlertSettingsUpdate, user: CurrentUser, db: DbDe
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from None
     db.commit()
     return alerts.settings_read(row)
+
+
+@router.get("/emergency", response_model=EmergencyCard)
+async def emergency_card(user: CurrentUser, environment: TravelEnvDep) -> EmergencyCard:
+    """Home emergency card: the 3 nearest hospitals to home (cached OpenStreetMap lookup,
+    shared with Travel Mode) and the user's emergency contacts. Never fails on provider errors."""
+    contacts = list(user.emergency_contacts or [])
+    note = EMERGENCY_NOTE
+    hospitals: list[EmergencyHospital] = []
+    if user.home_lat is None or user.home_lon is None:
+        note = f"{NO_HOME_NOTE} {EMERGENCY_NOTE}"
+    elif environment is None:
+        note = f"{HOSPITALS_UNAVAILABLE_NOTE} {EMERGENCY_NOTE}"
+    else:
+        lat, lon = float(user.home_lat), float(user.home_lon)
+        try:
+            cached = await asyncio.wait_for(environment.get_hospitals(lat, lon), timeout=HOSPITAL_TIMEOUT_SECONDS)
+            report = cached.value if cached is not None else None
+        except Exception as exc:  # noqa: BLE001 - the card still shows the contacts
+            logger.warning("Emergency card: hospital lookup failed (%s)", type(exc).__name__)
+            report = None
+        if report is None:
+            note = f"{HOSPITALS_UNAVAILABLE_NOTE} {EMERGENCY_NOTE}"
+        else:
+            hospitals = [EmergencyHospital(**h.__dict__) for h in nearest(report, lat, lon)]
+    return EmergencyCard(hospitals=hospitals, contacts=contacts, note=note)
