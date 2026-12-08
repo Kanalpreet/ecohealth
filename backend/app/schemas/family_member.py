@@ -62,7 +62,7 @@ class FamilyMemberCreate(InputSchema):
     health_notes: HealthNotes | None = None
 
     _dedupe = field_validator("conditions")(dedupe)
-    _relation = field_validator("relation")(_not_self)
+    # relation "self" is allowed here only when the user has no self member yet (409 otherwise).
 
 
 class FamilyMemberUpdate(InputSchema):

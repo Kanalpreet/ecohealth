@@ -64,6 +64,8 @@ def refresh_suggestions(db: DbDep, user: User, member: FamilyMember) -> None:
 
 @router.get("", response_model=list[FamilyMemberRead])
 def list_members(user: CurrentUser, db: DbDep) -> list[FamilyMemberRead]:
+    if family.ensure_self_member(db, user):  # the self member always exists, listed first
+        db.commit()
     return [FamilyMemberRead.model_validate(m) for m in family.list_members(db, user)]
 
 
@@ -71,7 +73,7 @@ def list_members(user: CurrentUser, db: DbDep) -> list[FamilyMemberRead]:
 def create_member(body: FamilyMemberCreate, user: CurrentUser, db: DbDep) -> FamilyMemberRead:
     try:
         member = family.create_member(db, user, body.model_dump())
-    except LimitReachedError as exc:
+    except (LimitReachedError, SelfMemberError) as exc:
         raise _conflict(exc) from None
     db.commit()
     db.refresh(member)
