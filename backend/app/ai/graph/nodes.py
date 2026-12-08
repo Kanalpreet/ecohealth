@@ -115,18 +115,21 @@ def knowledge_conditions(person: Person) -> list[str]:
 def member_names(inputs: HomeInputs | TripInputs) -> dict[str, str]:
     """label -> the member's real display name, built in code (the same labels the graph used)."""
     if isinstance(inputs, HomeInputs):
-        members = [(m.id, m.name) for m in inputs.members]
+        members = [(m.id, m.name, m.relation) for m in inputs.members]
     else:
-        members = [(t.member_id, t.profile.name) for t in inputs.trip.travellers]
-    pmap = build_pseudonyms([MemberInput(id=i, name=n, age=0, conditions=[]) for i, n in members])
-    return {pmap.label(i): n for i, n in members if n and pmap.label(i)}
+        members = [(t.member_id, t.profile.name, t.relation) for t in inputs.trip.travellers]
+    pmap = build_pseudonyms([MemberInput(id=i, name=n, age=0, conditions=[], relation=r) for i, n, r in members])
+    return {pmap.label(i): n for i, n, _ in members if n and pmap.label(i)}
 
 
 def apply_names(advice: FamilyAdvice | TripAdvice, names: dict[str, str]) -> FamilyAdvice | TripAdvice:
     """Replace labels by real names in summary, why and actions. Runs AFTER the graph:
     names never enter the graph state, prompts or traces. `relation` keeps the label."""
     cards = [
-        c.model_copy(update={"actions": [with_names(a, names) for a in c.actions], "why": with_names(c.why, names)})
+        c.model_copy(update={
+            "actions": [with_names(a, names) for a in c.actions], "why": with_names(c.why, names),
+            "dos": [with_names(a, names) for a in c.dos], "donts": [with_names(a, names) for a in c.donts],
+        })
         for c in advice.members
     ]
     return advice.model_copy(update={"summary": with_names(advice.summary, names), "members": cards})
@@ -176,7 +179,7 @@ async def prepare(state: AdviceState, config: RunnableConfig) -> dict:
         trip = inputs.trip
         members = [
             MemberInput(id=t.member_id, name=t.profile.name, age=t.profile.age, conditions=list(t.profile.conditions),
-                        sensitivity=t.profile.sensitivity)
+                        sensitivity=t.profile.sensitivity, relation=t.relation)
             for t in trip.travellers
         ]
         plan = await make_plan(inputs.environment, trip, now, include_hospitals=False)
@@ -366,7 +369,7 @@ def deterministic_problems(draft: AdviceDraft, people: list[Person]) -> list[str
 
     problems = [f"summary: {v.message} ('{v.excerpt}')" for v in found(draft.summary, None)]
     for m in draft.members:
-        for text in [*m.actions, m.why]:
+        for text in [*m.actions, *m.dos, *m.donts, m.why]:
             problems += [f"{m.label}: {v.message} ('{v.excerpt}')" for v in found(text, levels.get(m.label))]
     return problems
 
@@ -425,6 +428,8 @@ def _ai_advice(state: AdviceState) -> FamilyAdvice | TripAdvice:
             or sorted(retrieved)
         cards.append(card.model_copy(update={
             "actions": list(d.actions),
+            "dos": list(d.dos),
+            "donts": list(d.donts),
             "why": d.why,
             "sources": _sources(ids),
         }))

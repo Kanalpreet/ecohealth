@@ -25,8 +25,10 @@ from app.services.environment.http import RetryPolicy
 logger = logging.getLogger(__name__)
 
 # The planned agents (docs/ai.md). Each gets the same provider order.
-Role = Literal["context_analyst", "health_knowledge", "advisor", "safety_reviewer"]
-ROLES: tuple[Role, ...] = ("context_analyst", "health_knowledge", "advisor", "safety_reviewer")
+Role = Literal["context_analyst", "health_knowledge", "advisor", "safety_reviewer", "condition_suggester"]
+ROLES: tuple[Role, ...] = ("context_analyst", "health_knowledge", "advisor", "safety_reviewer", "condition_suggester")
+# Always on the fast model, whatever LLM_FAST_ROLES says (Phase 1: one short call per save).
+ALWAYS_FAST_ROLES = frozenset({"condition_suggester"})
 
 # The Safety reviewer must be as repeatable as possible.
 ROLE_TEMPERATURE: dict[str, float] = {"safety_reviewer": 0.0}
@@ -64,7 +66,8 @@ def build_provider_model(
     timeout = settings.llm_timeout_seconds
     max_tokens = settings.llm_max_output_tokens
     if name == "groq":
-        groq_model = settings.groq_fast_model if role in settings.fast_roles else settings.groq_model
+        fast = role in settings.fast_roles or role in ALWAYS_FAST_ROLES
+        groq_model = settings.groq_fast_model if fast else settings.groq_model
         if settings.groq_api_key is None:
             return None, groq_model, "no GROQ_API_KEY"
         from langchain_groq import ChatGroq

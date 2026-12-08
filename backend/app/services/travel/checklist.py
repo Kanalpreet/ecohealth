@@ -38,7 +38,8 @@ class _Builder:
 
 
 def build_checklist(
-    trip_type: str, travellers: list[TravellerInput], stops: list[StopConditions], high_altitude: bool
+    trip_type: str, travellers: list[TravellerInput], stops: list[StopConditions], high_altitude: bool,
+    months: frozenset[int] | set[int] = frozenset(),
 ) -> list[ChecklistItem]:
     b = _Builder()
     b.add(cfg.BASE_ITEMS, "base", "every trip")
@@ -65,6 +66,10 @@ def build_checklist(
         b.add(cfg.AIR_ITEMS, "air", "air quality forecast Poor or worse")
     if trip_type == "trek":
         b.add(cfg.TREK_ITEMS, "trek", "trek")
+    if any(s.elevation_m is not None and s.elevation_m >= cfg.OXYGEN_FROM_ELEVATION_M for s in stops):
+        b.add(cfg.OXYGEN_ITEMS, "altitude", f"a stop above {cfg.OXYGEN_FROM_ELEVATION_M:,.0f} m")
+    if (trip_type == "trek" or high_altitude) and set(months) & cfg.MONSOON_MONTHS:
+        b.add(cfg.RAIN_ITEMS, "trek", "monsoon months (June to September)")
     if trip_type == "beach":
         b.add(cfg.BEACH_ITEMS, "beach", "beach trip")
     return list(b.items.values())

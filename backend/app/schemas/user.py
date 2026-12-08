@@ -7,6 +7,7 @@ from functools import lru_cache
 from typing import Annotated, Self
 
 from pydantic import (
+    BaseModel,
     AfterValidator,
     AwareDatetime,
     EmailStr,
@@ -24,7 +25,10 @@ from app.core.constants import (
     LAT_MIN,
     LON_MAX,
     LON_MIN,
+    MAX_EMERGENCY_CONTACTS,
     PASSWORD_MAX_LENGTH,
+    PHONE_MAX_LENGTH,
+    PHONE_PATTERN,
     PASSWORD_MIN_LENGTH,
     TIMEZONE_MAX_LENGTH,
 )
@@ -56,6 +60,16 @@ TimeZoneName = Annotated[
     StringConstraints(strip_whitespace=True, min_length=1, max_length=TIMEZONE_MAX_LENGTH),
     AfterValidator(_validate_timezone),
 ]
+
+
+class EmergencyContact(InputSchema):
+    name: Name
+    phone: Annotated[str, StringConstraints(strip_whitespace=True, min_length=7, max_length=PHONE_MAX_LENGTH, pattern=PHONE_PATTERN)]
+
+
+class EmergencyContactRead(BaseModel):
+    name: str
+    phone: str
 
 
 def _round_coordinate(value: Decimal | None) -> Decimal | None:
@@ -94,12 +108,14 @@ class UserUpdate(InputSchema):
     home_lat: Latitude | None = None
     home_lon: Longitude | None = None
     timezone: TimeZoneName | None = None
+    # Replaces the whole list ([] clears it). At most 3.
+    emergency_contacts: list[EmergencyContact] | None = Field(default=None, max_length=MAX_EMERGENCY_CONTACTS)
 
     _round = field_validator("home_lat", "home_lon")(_round_coordinate)
 
     @model_validator(mode="after")
     def validate_partial_update(self) -> Self:
-        reject_explicit_nulls(self, ("name", "timezone"))
+        reject_explicit_nulls(self, ("name", "timezone", "emergency_contacts"))
         lat_sent = "home_lat" in self.model_fields_set
         lon_sent = "home_lon" in self.model_fields_set
         if lat_sent != lon_sent or (self.home_lat is None) != (self.home_lon is None):
@@ -115,6 +131,12 @@ class UserRead(ReadSchema):
     home_lat: float | None
     home_lon: float | None
     timezone: str
+    emergency_contacts: list[EmergencyContactRead] = Field(default_factory=list)
     consent_at: AwareDatetime | None
+
+    @field_validator("emergency_contacts", mode="before")
+    @classmethod
+    def contacts_default(cls, value: object) -> object:
+        return [] if value is None else value  # unsaved ORM object: column default not applied yet
     created_at: AwareDatetime
     updated_at: AwareDatetime

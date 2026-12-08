@@ -119,7 +119,9 @@ def altitude_subscore(elevation_m: float) -> float:
 # ---- Personalisation ----
 
 
-def age_modifier(age: int) -> float:
+def age_modifier(age: int | None) -> float:
+    if age is None:
+        return cfg.AGE_UNKNOWN_MODIFIER
     modifier = cfg.AGE_MODIFIERS[0][1]
     for min_age, value in cfg.AGE_MODIFIERS:
         if age >= min_age:

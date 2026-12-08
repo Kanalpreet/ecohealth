@@ -22,6 +22,7 @@ from app.core.security import (
 )
 from app.models import RefreshToken, User
 from app.schemas.auth import RegisterRequest
+from app.services.family import create_self_member
 
 
 class EmailTakenError(Exception):
@@ -48,6 +49,7 @@ def register_user(db: Session, data: RegisterRequest, now: datetime | None = Non
         db.flush()
     except IntegrityError:  # concurrent registration with the same email
         raise EmailTakenError from None
+    create_self_member(db, user, age=data.age)  # your own profile, from the account name
     return user
 
 
