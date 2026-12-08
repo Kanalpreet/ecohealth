@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.advice import router as advice_router
+from app.api.agent import router as agent_router
 from app.api.alerts import router as alerts_router
 from app.api.auth import router as auth_router
 from app.api.health import router as health_router
@@ -68,4 +69,5 @@ app.include_router(risk_router)
 app.include_router(trips_router)
 app.include_router(alerts_router)
 app.include_router(advice_router)
+app.include_router(agent_router)
 app.include_router(places_router)
