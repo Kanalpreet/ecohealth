@@ -3,7 +3,6 @@ import { Bell, Plane, Thermometer, ThumbsDown, ThumbsUp, Users, Wind } from 'luc
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { ErrorState } from '../../components/ui/ErrorState'
-import { PreviewBanner } from '../../components/ui/Preview'
 import { RiskBadge } from '../../components/ui/RiskBadge'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { useAuth } from '../../hooks/useAuth'
@@ -35,27 +34,25 @@ function timeLabel(iso, timezone) {
   return new Date(iso).toLocaleTimeString('en-IN', { timeZone: timezone, hour: 'numeric', minute: '2-digit' })
 }
 
-function Feedback({ alert, preview }) {
+/** Thumbs up/down (POST /alerts/{id}/feedback). Starts from the alert's saved `useful`; can be changed. */
+function Feedback({ alert }) {
   const { toast } = useToast()
   const send = useAlertFeedback()
-  const [given, setGiven] = useState(null)
-  const reason = 'Preview: feedback is coming soon'
+  const [given, setGiven] = useState(alert.useful ?? null)
 
   async function vote(useful) {
-    if (preview) return
     try {
-      await send.mutateAsync({ id: alert.id, useful })
-      setGiven(useful)
+      const updated = await send.mutateAsync({ id: alert.id, useful })
+      setGiven(updated?.useful ?? useful)
     } catch (error) {
       toast({ tone: 'error', title: "Couldn't send feedback", description: error.message })
     }
   }
 
-  if (given !== null) return <p className="text-xs font-semibold text-accent">Thanks for the feedback</p>
-  const btn = 'flex size-11 items-center justify-center rounded-control ring-1 ring-line'
+  const btn = 'flex size-11 items-center justify-center rounded-control ring-1 ring-inset'
   return (
     <div className="flex items-center gap-1.5" role="group" aria-label="Was this alert useful?">
-      <span className="text-xs text-muted">Useful?</span>
+      <span className="text-xs text-muted">{given === null ? 'Useful?' : 'Thanks for the feedback'}</span>
       {[
         { useful: true, icon: ThumbsUp, label: 'Yes, useful' },
         { useful: false, icon: ThumbsDown, label: 'Not useful' },
@@ -63,17 +60,14 @@ function Feedback({ alert, preview }) {
         <button
           key={label}
           type="button"
-          aria-disabled={preview || undefined}
+          aria-pressed={given === useful}
           disabled={send.isPending}
-          title={preview ? reason : label}
+          title={label}
           onClick={() => vote(useful)}
-          className={cn(btn, preview ? 'cursor-not-allowed bg-subtle text-muted' : 'text-ink hover:bg-subtle')}
+          className={cn(btn, given === useful ? 'bg-brand-soft text-brand-hover ring-accent' : 'text-ink ring-line hover:bg-subtle')}
         >
           <Icon aria-hidden="true" size={16} />
-          <span className="sr-only">
-            {label}
-            {preview ? ` (${reason})` : ''}
-          </span>
+          <span className="sr-only">{label}</span>
         </button>
       ))}
     </div>
@@ -87,13 +81,12 @@ export function AlertsPage() {
   const timezone = user?.timezone || 'Asia/Kolkata'
   const [type, setType] = useState(null)
   const feed = useAlertsFeed(type)
-  const preview = feed.data?.pages?.[0]?.preview
-  const items = feed.data?.pages.flatMap((p) => p.data.items) || []
+  const items = feed.data?.pages.flatMap((p) => p.items) || []
 
-  // Opening the page marks alerts as seen (topbar bell count), real data only.
+  // Opening the page marks alerts as seen (topbar bell count).
   useEffect(() => {
-    if (feed.isSuccess && !preview) saveAlertsSeen()
-  }, [feed.isSuccess, preview])
+    if (feed.isSuccess) saveAlertsSeen()
+  }, [feed.isSuccess])
 
   const groups = []
   for (const a of items) {
@@ -109,7 +102,6 @@ export function AlertsPage() {
         <h1 className="text-h1 font-extrabold text-brand-hover">Alerts</h1>
         <p className="mt-1 text-muted">Important updates about air, weather and health risks for your family.</p>
       </div>
-      {preview && <PreviewBanner feature="Alerts" />}
 
       <div role="group" aria-label="Filter alerts" className="flex flex-wrap gap-2">
         {FILTERS.map((f) => {
@@ -168,7 +160,7 @@ export function AlertsPage() {
                       <h3 className="mt-1 font-bold text-ink">{a.title}</h3>
                       <p className="mt-0.5 text-sm text-muted">{a.body}</p>
                       <div className="mt-3">
-                        <Feedback alert={a} preview={preview} />
+                        <Feedback alert={a} />
                       </div>
                     </div>
                   </div>

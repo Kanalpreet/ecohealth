@@ -7,7 +7,6 @@ import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
 import { ErrorState } from '../../components/ui/ErrorState'
 import { Input } from '../../components/ui/Input'
-import { PreviewLockedButton, SampleDataTag } from '../../components/ui/Preview'
 import { Select } from '../../components/ui/Select'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { Spinner } from '../../components/ui/Spinner'
@@ -15,11 +14,10 @@ import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useMembers } from '../../hooks/useFamily'
 import { useToast } from '../../hooks/useToast'
-import { useTrip, useTripMutations, useTrips } from '../../hooks/useTripsAlerts'
+import { useTrip, useTripMutations } from '../../hooks/useTripsAlerts'
 import { cn } from '../../lib/cn'
 import { controlClasses } from '../../lib/field'
 import { round2 } from '../../lib/geo'
-import { PREVIEW_MEMBERS } from '../../lib/previewData'
 import { formatElevation, toTripBody, TRIP_TYPES, validateTrip } from '../../lib/trips'
 import { searchPlaces } from '../../services/geocoding'
 
@@ -97,7 +95,7 @@ function StopSearch({ onAdd }) {
   )
 }
 
-function TripForm({ initial, tripId, preview, members }) {
+function TripForm({ initial, tripId, members }) {
   const navigate = useNavigate()
   const { toast } = useToast()
   const m = useTripMutations()
@@ -320,10 +318,6 @@ function TripForm({ initial, tripId, preview, members }) {
           <Button icon={ArrowRight} onClick={next}>
             Next
           </Button>
-        ) : preview ? (
-          <PreviewLockedButton icon={Save} reason="Not available in this version">
-            Save trip
-          </PreviewLockedButton>
         ) : (
           <Button icon={Save} onClick={save} loading={m.create.isPending || m.update.isPending}>
             Save trip
@@ -338,29 +332,24 @@ function TripForm({ initial, tripId, preview, members }) {
 export function TripFormPage() {
   const { tripId } = useParams()
   useDocumentTitle(tripId ? 'Edit trip' : 'Plan a trip')
-  const trips = useTrips()
-  const preview = trips.data?.preview
   const members = useMembers()
-  const trip = useTrip(tripId, { preview })
-  const memberList = preview ? PREVIEW_MEMBERS : members.data || []
+  const trip = useTrip(tripId)
 
-  const loading = trips.isLoading || (tripId && trip.isLoading) || (!preview && members.isLoading)
+  const loading = (tripId && trip.isLoading) || members.isLoading
   return (
     <div className="flex flex-col gap-6">
       <Link to={tripId ? `/trips/${tripId}` : '/trips'} className="inline-flex min-h-11 items-center gap-1.5 self-start font-semibold text-accent underline-offset-4 hover:underline">
         <ArrowLeft aria-hidden="true" size={16} /> {tripId ? 'Back to trip' : 'All trips'}
       </Link>
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-h1 font-extrabold text-brand-hover">{tripId ? 'Edit trip' : 'Plan a trip'}</h1>
-        {preview && <SampleDataTag />}
-      </div>
+      <h1 className="text-h1 font-extrabold text-brand-hover">{tripId ? 'Edit trip' : 'Plan a trip'}</h1>
       {loading && <Skeleton className="h-72 w-full" />}
-      {trips.isError && <ErrorState title="Trips didn't load" error={trips.error} onRetry={() => trips.refetch()} />}
-      {trip.isError && <ErrorState title="This trip didn't load" error={trip.error} onRetry={() => trip.refetch()} />}
-      {!loading && trips.isSuccess && (!tripId || trip.data) && (
-        <TripForm key={tripId || 'new'} initial={trip.data ? { ...EMPTY, ...trip.data } : EMPTY} tripId={tripId} preview={preview} members={memberList} />
+      {members.isError && <ErrorState title="Your family didn't load" error={members.error} onRetry={() => members.refetch()} />}
+      {trip.isError && (
+        <ErrorState title={trip.error?.status === 404 ? 'Trip not found' : "This trip didn't load"} error={trip.error} onRetry={() => trip.refetch()} />
       )}
-      {!loading && tripId && trip.isSuccess && !trip.data && <ErrorState title="Trip not found" error={{ message: "This trip doesn't exist." }} />}
+      {!loading && members.isSuccess && (!tripId || trip.data) && (
+        <TripForm key={tripId || 'new'} initial={trip.data ? { ...EMPTY, ...trip.data } : EMPTY} tripId={tripId} members={members.data} />
+      )}
     </div>
   )
 }

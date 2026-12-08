@@ -429,21 +429,9 @@ export function getFamilyRisk() {
 }
 
 // ---------------------------------------------------------------------------
-// Trips and Alerts (docs/api-contract-trips-alerts.md, DRAFT contract).
-// These endpoints may not exist yet: isNotImplemented(error) tells the UI to switch
-// to Preview mode (sample data from lib/previewData.js). Exact field names below are
-// the frontend's reading of the draft; keep this block and previewData.js in sync.
+// Trips and Alerts (docs/api-contract-trips-alerts.md).
 // Dates are "YYYY-MM-DD"; timestamps are ISO 8601 UTC.
 // ---------------------------------------------------------------------------
-
-/**
- * True when an endpoint is missing on the backend (404 Not Found for an unknown route,
- * or 501 Not Implemented). Only use it on calls that can't 404 for other reasons
- * (list endpoints, /me/alert-settings), never on /trips/{id}.
- */
-export function isNotImplemented(error) {
-  return error instanceof ApiError && (error.status === 404 || error.status === 501)
-}
 
 /**
  * GET /trips -> TripSummary[]:
@@ -480,14 +468,13 @@ export function deleteTrip(tripId) {
 }
 
 /**
- * GET /trips/{id}/plan -> Trip Health Plan:
+ * GET /trips/{id}/plan -> Trip Health Plan (fields the UI uses):
  *   { trip_id, generated_at, disclaimer,
- *     travellers: [{ member_id, level, score }],
- *     stops: [{ place, elevation_m | null, altitude_gain_m | null, level, key_risks: string[] }],
- *     acclimatisation_notes: string[],
- *     packing_checklist: string[],
- *     warnings: string[],
- *     hospitals: [{ name, distance_km, lat, lon, phone | null }] }
+ *     travellers: [{ member_id, level | null, score | null }],
+ *     stops: [{ place, elevation_m | null, altitude_gain_m | null, level | null, key_risks: string[] }],
+ *     acclimatisation_notes: string[], packing_checklist: string[], warnings: string[],
+ *     hospitals: [{ name, distance_km, lat, lon, phone | null }]   (one flat list) }
+ * level/score are null when there is nothing to score: show "No data", never "Low".
  */
 export function getTripPlan(tripId) {
   return request(`/trips/${encodeURIComponent(tripId)}/plan`)
@@ -495,8 +482,10 @@ export function getTripPlan(tripId) {
 
 /**
  * GET /alerts?type=air|weather|family|travel&cursor=...
- * -> { items: [{ id, created_at, type, level, title, body, member_ids: string[] }], next_cursor: string | null }
- * Newest first. Omit `type` for all types.
+ * -> { items: [{ id, created_at, type, level, title, body, member_ids: string[],
+ *                trip_id | null, useful: true | false | null }],
+ *      next_cursor: string | null }
+ * Newest first, 20 per page. Omit `type` for all types.
  */
 export function listAlerts({ type, cursor } = {}) {
   const params = new URLSearchParams()
@@ -506,7 +495,7 @@ export function listAlerts({ type, cursor } = {}) {
   return request(`/alerts${qs ? `?${qs}` : ''}`)
 }
 
-/** POST /alerts/{id}/feedback  body: { useful: boolean } -> 204 (or 200). */
+/** POST /alerts/{id}/feedback  body: { useful: boolean } -> the updated alert item. */
 export function sendAlertFeedback(alertId, useful) {
   return request(`/alerts/${encodeURIComponent(alertId)}/feedback`, { method: 'POST', body: { useful } })
 }
@@ -522,4 +511,38 @@ export function getAlertSettings() {
 /** PATCH /me/alert-settings  body: any of the fields above -> the full settings. */
 export function updateAlertSettings(changes) {
   return request('/me/alert-settings', { method: 'PATCH', body: changes })
+}
+
+// ---------------------------------------------------------------------------
+// AI Advice (docs/api-contract-advice.md). Levels/scores come from the risk engine;
+// only the text may be AI-written. AI problems are never errors: the backend falls back
+// to `source: "template"` with a note.
+//
+// Advice: { id | null, status: "ready"|"unavailable", source: "ai"|"template", summary,
+//   members: [{ member_id, relation, level | null, score | null, top_factors: string[],
+//               actions: string[], why, sources: [{ title, publisher, url | null }] }],
+//   generated_at, valid_until, disclaimer, notes: string[], (trip advice: trip_id) }
+// ---------------------------------------------------------------------------
+
+/**
+ * GET /advice/today -> Advice (generated on the first call of the day: can take 10-20 s).
+ * 409 = no home location; 404 = no family members yet.
+ */
+export function getAdviceToday() {
+  return request('/advice/today')
+}
+
+/** POST /advice/today/refresh -> new Advice. 429 after 3 refreshes in a local day. */
+export function refreshAdviceToday() {
+  return request('/advice/today/refresh', { method: 'POST' })
+}
+
+/** GET /trips/{id}/advice -> Advice + trip_id (one card per traveller). 404 = not your trip. */
+export function getTripAdvice(tripId) {
+  return request(`/trips/${encodeURIComponent(tripId)}/advice`)
+}
+
+/** POST /advice/{id}/feedback  body: { useful: boolean } -> 204. */
+export function sendAdviceFeedback(adviceId, useful) {
+  return request(`/advice/${encodeURIComponent(adviceId)}/feedback`, { method: 'POST', body: { useful } })
 }

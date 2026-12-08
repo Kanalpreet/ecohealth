@@ -359,7 +359,7 @@ All backend calls go through `services/api.js`; server data uses TanStack Query
 ### Layout and routing
 - **Desktop (1024 px and up):** a left sidebar.
   - Items: Dashboard, Family, Risk Map, Trips, Alerts and Settings. Trips and Alerts
-    open real pages that fall back to Preview mode (see "Trips and Alerts" below).
+    use the real API (see "Trips, Alerts and AI Advice" below).
   - A user menu at the bottom (Settings, Log out); Escape or a click outside closes it.
 - **Topbar:** "Home:" with the rounded coordinates and a Change link
   (`/settings#home-area`). The backend stores no place name, so coordinates are shown.
@@ -539,34 +539,12 @@ All backend calls go through `services/api.js`; server data uses TanStack Query
 |---|---|---|---|
 | Map glides from India to the home area (`flyTo`, 2.4 s), then the privacy circle expands from 15% to 100% of 1 km and fades in (0.9 s, canvas layer data). Station markers will pop in one after another once the API provides stations | `/map` (`RiskMap`) | MapLibre + requestAnimationFrame | starts on the home view with the full circle; no animation |
 
-### Trips and Alerts (F5b) and Preview mode
-The screens follow [docs/api-contract-trips-alerts.md](api-contract-trips-alerts.md).
-The backend does not have these endpoints yet, so the pages run in **Preview mode** until
-it does.
+### Trips, Alerts and AI Advice (real API)
+The screens follow [api-contract-trips-alerts.md](api-contract-trips-alerts.md) and
+[api-contract-advice.md](api-contract-advice.md). All data comes from the backend; the
+earlier Preview mode and its sample data (`previewData.js`, `Preview.jsx`) are removed.
+Hooks: `hooks/useTripsAlerts.js` and `hooks/useAdvice.js`.
 
-- **How Preview mode switches on and off** (`services/api.js`, `hooks/useTripsAlerts.js`):
-  - Three probe calls decide it: `GET /trips` (Trips), `GET /alerts` (Alerts) and
-    `GET /me/alert-settings` (alert settings).
-  - `isNotImplemented(error)` is true for a **404 or 501**. The hooks then return
-    `{ preview: true, data: <sample> }`; any other answer returns
-    `{ preview: false, data }`. Other errors (500, 503, network) show the normal error
-    state, never sample data.
-  - Preview results are rechecked after 5 minutes (`staleTime`) and on page reload.
-    **When the backend adds the endpoints, the pages switch to real data on their own**;
-    no frontend change is needed if the response shapes match the contract.
-  - Trip detail and plan follow the list: if `GET /trips` is in preview, the detail page
-    uses the sample trip and plan instead of calling `GET /trips/{id}` and `/plan`.
-- **Sample data** lives only in `src/lib/previewData.js` (two sample travellers, a Leh trip
-  with altitude stops, a Goa trip, plans and eight alerts with times relative to now).
-- **Always labelled** (`components/ui/Preview.jsx`):
-  - Trips pages show a small, subtle **"Sample data"** tag (`SampleDataTag`) next to the
-    page title. They never say "coming soon".
-  - Alerts shows `PreviewBanner`: "Preview – Alerts are coming soon. This is sample data."
-    (`role="note"`).
-- **Locked actions in preview:** Plan a trip, Save, Edit, Delete and alert feedback use
-  `PreviewLockedButton` (or `aria-disabled`): a tooltip and a screen-reader reason, and a
-  click does nothing. On Trips the reason is the neutral "Not available in this version". The trip form can still be filled in (place search works) so the
-  flow can be tried.
 - **`/trips`:** trip cards (name, dates, route summary, highest stop elevation,
   travellers); empty, loading and error states.
 - **`/trips/new`, `/trips/:id/edit`** (`TripFormPage.jsx`): four steps (Details,
@@ -584,27 +562,38 @@ it does.
   - Each traveller's risk (RiskBadge) and the risk by stop.
   - The packing checklist: ticks are saved on this device only
     (`localStorage` key `ecohealth.trip.<id>.checklist`).
-  - Nearby hospitals with distance and an OpenStreetMap link; a phone number only if the
-    API sends one.
+  - Nearby hospitals (one flat list) with distance, the stop they are near, and an
+    OpenStreetMap link; a phone number only if the API sends one. The backend's
+    `hospital_notes` (e.g. "temporarily unavailable") are shown above the list.
+  - A stop or traveller `level`/`score` of `null` shows **"No data"** (RiskBadge), never "Low".
+  - Building the plan can take up to 20 s: a clear "Building the trip health plan…" message.
+  - **Trip advice** (`GET /trips/{id}/advice`), see "AI Advice" below.
   - The plan time and the backend disclaimer.
 - **`/alerts`** (`AlertsPage.jsx`): a timeline grouped by day in the user's time zone
   (Today, Yesterday, then dates). Filters: All, Air quality, Weather, Family, Travel
   (`?type=`). "Load more" follows `next_cursor`. Thumbs up/down send
-  `POST /alerts/{id}/feedback`.
+  `POST /alerts/{id}/feedback`; the saved choice (`useful`) is shown and can be changed.
 - **Topbar bell** (`AppLayout.jsx`): the number of first-page alerts newer than the last
   visit to `/alerts` on this device (`localStorage` key `ecohealth.alerts.lastSeen`;
-  "9+" above 9). Hidden in Preview mode or on error.
+  "9+" above 9). Hidden while loading or on error.
 - **Alert settings** (Settings): daily brief email, browser notifications and quiet hours,
   saved with `PATCH /me/alert-settings`. The browser's notification permission is **not**
   requested yet; a note says the browser will ask when notifications launch.
-- **Field names assumed** where the contract is loose: plan `travellers[]{member_id, level,
-  score}`, `stops[]{place, elevation_m, altitude_gain_m, level, key_risks}`,
-  `acclimatisation_notes`, `packing_checklist`, `warnings`,
-  `hospitals[]{name, distance_km, lat, lon, phone}`; alerts
-  `{id, created_at, type, level, title, body, member_ids}`; settings
-  `{daily_brief_email, browser_push, quiet_start, quiet_end}` with quiet hours in
-  `User.timezone`. If the backend uses other names, change only `api.js` comments and the
-  pages that read them.
+- **AI Advice** (`components/advice/AdviceCard.jsx`):
+  - Dashboard: `GET /advice/today` (asked only once the family risk has loaded, so a home
+    and at least one member exist). Trip page: `GET /trips/{id}/advice`.
+  - Shows the summary first, then one card per member/traveller: name (looked up from
+    `GET /members` by `member_id`; the backend's pseudonym `relation` is the fallback),
+    RiskBadge level/score from the engine, 2–5 actions, "Why", and sources as small links
+    (plain text when `url` is null).
+  - `source: "template"` shows a small **"Standard advice"** label; `notes` are listed; the
+    disclaimer is always shown.
+  - Loading: the first request each day generates the advice (10–20 s), so the card says
+    so clearly instead of a bare spinner. No automatic retries (`retry: false`).
+  - Dashboard only: **Refresh** (`POST /advice/today/refresh`); a `429` shows "You've
+    refreshed today's advice 3 times. You can refresh it again tomorrow."
+  - **Useful / Not useful** (`POST /advice/{id}/feedback`), once per advice version (a
+    refresh resets it, as the backend clears feedback on refresh).
 - **Animations:** none added; pages use the shared page-enter fade.
 
 ## 10. Quality, performance and deployment (F6)
@@ -658,7 +647,7 @@ it does.
 
 ### Performance
 - **Code splitting:** every layout and page is a lazy route (`routes/router.jsx`).
-  - The public layout, the app shell (alerts bell, Trips/Alerts preview code) and the
+  - The public layout, the app shell (alerts bell) and the
     form libraries (react-hook-form + zod, needed by Login/Register) are no longer in
     the first download.
   - GSAP is loaded only by the Home and How it Works pages (dynamic `import()`).
@@ -678,7 +667,7 @@ it does.
   Recharts. Both load only on the pages that need them.
 - **Console:** the app logs nothing.
   - Expected browser lines: "Failed to load resource" for the 401 from `/auth/refresh`
-    when logged out, and the 404s from the Preview probes.
+    when logged out.
   - MapLibre warns about filter expressions in the third-party OpenFreeMap style
     (`layers[highway-shield-…].filter`). We can't fix these without hosting our own copy
     of the style.
@@ -722,7 +711,7 @@ it does.
   8. the 404 page.
   Along the way it runs the axe and keyboard checks.
 - **Errors it rejects:** any HTTP error except the expected ones (401 from
-  `/auth/refresh`, 404 from the Preview probes), and any console error or warning from
+  `/auth/refresh`), and any console error or warning from
   our code.
 - **Cleanup:** an `afterAll` hook always logs in and calls `DELETE /me`, so no test data
   is left in Supabase.
