@@ -6,6 +6,7 @@ Functions never commit; the API layer owns the transaction.
 import uuid
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.constants import MAX_CONDITIONS
@@ -52,6 +53,11 @@ def get_member(db: Session, user: User, member_id: uuid.UUID, with_routines: boo
     return member
 
 
+def get_self_member(db: Session, user: User) -> FamilyMember | None:
+    stmt = select(FamilyMember).where(FamilyMember.user_id == user.id, FamilyMember.is_self.is_(True))
+    return db.execute(stmt).scalar_one_or_none()
+
+
 def create_self_member(db: Session, user: User, age: int | None = None) -> FamilyMember:
     """Your own profile: created at registration from the account name (edited like any member)."""
     member = FamilyMember(user_id=user.id, name=user.name, age=age, relation="self", is_self=True)
@@ -60,7 +66,31 @@ def create_self_member(db: Session, user: User, age: int | None = None) -> Famil
     return member
 
 
+def ensure_self_member(db: Session, user: User) -> bool:
+    """Create the self member if it is missing. Returns True if one was created (caller commits).
+
+    A savepoint protects the caller's transaction if a concurrent request created it first
+    (the partial unique index uq_family_members_one_self rejects the second insert).
+    """
+    if get_self_member(db, user) is not None:
+        return False
+    try:
+        with db.begin_nested():
+            create_self_member(db, user)
+    except IntegrityError:
+        return False
+    return True
+
+
 def create_member(db: Session, user: User, data: dict) -> FamilyMember:
+    if data.get("relation") == "self":
+        # Only when the user has no self member yet (normally created at registration).
+        if get_self_member(db, user) is not None:
+            raise SelfMemberError("You already have your own profile (relation \"self\")")
+        member = FamilyMember(user_id=user.id, **data, is_self=True)
+        db.add(member)
+        db.flush()
+        return member
     # The self member does not count towards the limit of family members.
     count = db.execute(
         select(func.count()).select_from(FamilyMember)

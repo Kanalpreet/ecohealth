@@ -16,7 +16,7 @@ Member fields added:
 
 | field | type | notes |
 |---|---|---|
-| `relation` | `self \| father \| mother \| spouse \| son \| daughter \| brother \| sister \| grandfather \| grandmother \| other` | default `other`; `self` cannot be sent |
+| `relation` | `self \| father \| mother \| spouse \| son \| daughter \| brother \| sister \| grandfather \| grandmother \| other` | default `other`; `self` only on create, see below |
 | `is_self` | bool | exactly one per user (partial unique index) |
 | `age` | int \| **null** | null only for the self member until the user adds an age |
 | `health_notes` | string \| null | max 300; `null` or `""` clears it |
@@ -26,7 +26,11 @@ Member fields added:
   (0–120) in the body sets its age.
 - Existing users: the migration marks a member whose name equals the account name as
   self; otherwise it creates one (age null).
+- The self member always exists: `GET /members` and `GET /me` create it if it is missing
+  (relation `self`, `is_self` true, name from the account, age null).
 - `GET /members`: the self member first, then by creation time.
+- `POST /members` with `relation: "self"` creates your own profile only if you have none
+  yet (it then has `is_self` true and does not count towards the limit); otherwise **409**.
 - `DELETE /members/{self id}` → **409**. Changing the self member's `relation` → **409**.
 - The self member is edited with `PATCH /members/{id}` like any member and does not count
   towards the 10-member limit.

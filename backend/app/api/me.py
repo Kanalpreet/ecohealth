@@ -18,7 +18,7 @@ from app.schemas.user import UserRead, UserUpdate
 from app.schemas.advice import AdviceExport
 from app.schemas.health import EmergencyCard, EmergencyHospital
 from app.services.travel.hospitals import nearest
-from app.services import advice, alerts, trips
+from app.services import advice, alerts, family, trips
 from app.services.alerts import AlertSettingsError
 
 router = APIRouter(prefix="/me", tags=["me"])
@@ -36,7 +36,10 @@ HOSPITALS_UNAVAILABLE_NOTE = "Hospital information is temporarily unavailable. P
 
 
 @router.get("", response_model=UserRead)
-def read_me(user: CurrentUser) -> UserRead:
+def read_me(user: CurrentUser, db: DbDep) -> UserRead:
+    if family.ensure_self_member(db, user):  # the self member always exists
+        db.commit()
+        db.refresh(user)
     return UserRead.model_validate(user)
 
 
