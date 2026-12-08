@@ -31,6 +31,10 @@ Code: `backend/app/ai/`.
 
 ## 1. The agent graph (built in A3: `backend/app/ai/graph/`)
 
+> **Replaced in Phase 2 (section 12).** The API now uses the Supervisor + specialist graph in
+> `app/ai/agents/`. The A3 chain below stays in `app/ai/graph/` (its helpers are reused) but no
+> endpoint calls `run_advice()` any more.
+
 > **Implemented (A3).** `run_advice()` in `app/ai/graph/workflow.py`: prepare (code) ->
 > Context analyst (tools `get_environment_summary`, `get_member_risk`, max 2 rounds) ->
 > Health knowledge (1-3 queries, A2 search tool, topics = top factors, conditions = member
@@ -496,3 +500,44 @@ Unit tests use a tiny synthetic corpus and `HashingEmbedder` (deterministic, no
 download): card validation (including every real card), chunking, version hashing,
 filters, threshold, de-duplication, empty results, the tool schema and output, and the
 missing-index error.
+
+## 12. Phase 2: Supervisor and specialist agents
+
+Code: `app/ai/agents/` (graph, run, events, explain, prompts `p2-1.2.0`), tools in
+`app/ai/tools/`, runs in `app/services/agent_runs.py`, API in `app/api/agent.py`
+([api-contract-phase2.md](api-contract-phase2.md)).
+
+```
+prepare (code: risk engine / trip plan, template, labels)
+  -> Supervisor plan (20b) -> specialists in the planned order, each choosing its own tools:
+       Environment (get_current_conditions, get_hourly_forecast)
+       Activity Planner (find_safe_hours, get_member_profile, calculate_risk)   daily only
+       Research (search_health_knowledge, hybrid, up to 2 searches)
+       Travel (get_trip_plan, find_nearby_hospitals, get_hourly_forecast)      trip only
+  -> Supervisor check (code finds gaps; LLM only if there is one; max ONE extra round)
+  -> Advisor / writer (120b, AdviceDraft from tool results + passages)
+  -> Safety & Verification (rule filter + 20b: safe, grounded, missing data; max 2 revisions)
+  -> assemble (code: engine levels, best_time, explanation)
+```
+
+- **Tools** are deterministic, owner-scoped functions over a `ToolContext` built only from
+  the signed-in user's records. The LLM passes labels, a stop position or a query, never ids.
+  Every result is checked by `assert_no_personal_data` before the LLM sees it; hospital
+  results give distances only. `find_safe_hours` scores each daytime hour (06:00-21:00 local)
+  with the risk engine's hourly forecast and the member's profile, returns the best 2 and the
+  worst 2-hour windows and checks that day's routines.
+- **Hybrid RAG** (`knowledge/hybrid.py`): BM25 (rank-bm25) and the vector search ranked over
+  the same filtered chunks, combined with reciprocal rank fusion (k = 60). The A2 filters and
+  the `KNOWLEDGE_MIN_SCORE` cosine threshold still apply to every result.
+- **Models:** gpt-oss-20b for every agent except the writer (gpt-oss-120b, `GROQ_MODEL`);
+  data-gathering specialists get a short rule preamble, the writer, Supervisor and verifier
+  the full `BASE_SYSTEM_RULES`. Specialists stop without a closing LLM call when code sees
+  their job is done. On HTTP 429 the `Retry-After` header is honoured (max 20 s).
+- **Failures:** any failure of the plan, writer or verifier means template advice (run
+  `fallback`); a failing specialist logs an `error` event and the Supervisor handles the gap.
+  Usage limits and the daily cache are unchanged (`ai_deps`, `advice` table).
+- **Trace events** (`agent_run_events`) hold labels and short summaries, never prompts;
+  names are mapped in only when served to the owner. Events older than 30 days are deleted.
+- **Tokens:** a measured daily run used 16,347 tokens (20b 13,932, 120b 2,415); see the contract.
+- Demo: `backend\.venv\Scripts\python.exe scripts\advice_demo.py` (synthetic people, live
+  data, Groq; everything rolled back) prints the trace, plan, agents, tool calls and tokens.
