@@ -1,25 +1,21 @@
-import { lazy, Suspense, useId, useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { useQuery } from '@tanstack/react-query'
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, MapPin, Save, Search, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, Save, Trash2 } from 'lucide-react'
 import { MapErrorBoundary } from '../../components/map/SafeMap'
 import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
 import { ErrorState } from '../../components/ui/ErrorState'
 import { Input } from '../../components/ui/Input'
+import { PlaceSearch } from '../../components/ui/PlaceSearch'
 import { Select } from '../../components/ui/Select'
 import { Skeleton } from '../../components/ui/Skeleton'
-import { Spinner } from '../../components/ui/Spinner'
-import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useMembers } from '../../hooks/useFamily'
 import { useToast } from '../../hooks/useToast'
 import { useTrip, useTripMutations } from '../../hooks/useTripsAlerts'
 import { cn } from '../../lib/cn'
-import { controlClasses } from '../../lib/field'
 import { round2 } from '../../lib/geo'
 import { formatElevation, toTripBody, TRIP_TYPES, validateTrip } from '../../lib/trips'
-import { searchPlaces } from '../../services/geocoding'
 
 const RouteMap = lazy(() => import('../../components/map/RouteMap'))
 
@@ -32,68 +28,6 @@ const STEP_FIELDS = [
 ]
 
 const EMPTY = { name: '', trip_type: 'holiday', start_date: '', end_date: '', member_ids: [], stops: [] }
-
-function StopSearch({ onAdd }) {
-  const id = useId()
-  const [text, setText] = useState('')
-  const term = useDebouncedValue(text.trim(), 350)
-  const search = useQuery({
-    queryKey: ['geocode', term],
-    queryFn: ({ signal }) => searchPlaces(term, { signal }),
-    enabled: term.length >= 2,
-    staleTime: 5 * 60_000,
-    retry: false,
-  })
-  return (
-    <div className="flex flex-col gap-2">
-      <label htmlFor={id} className="text-sm font-semibold text-ink">
-        Add a stop
-      </label>
-      <div className="relative">
-        <Search aria-hidden="true" size={18} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
-        <input
-          id={id}
-          type="search"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Search a city or place"
-          autoComplete="off"
-          className={cn(controlClasses, 'border-line-strong pl-10')}
-        />
-      </div>
-      {term.length >= 2 && (
-        <div aria-live="polite">
-          {search.isFetching && <Spinner label="Searching" />}
-          {search.isError && <Alert>{search.error.message}</Alert>}
-          {search.isSuccess && search.data.length === 0 && <p className="text-sm text-muted">No places found for “{term}”.</p>}
-          {search.data?.length > 0 && (
-            <ul aria-label="Search results" className="flex max-h-56 flex-col gap-1 overflow-y-auto rounded-card border border-line bg-surface p-1.5">
-              {search.data.map((p) => (
-                <li key={p.id}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onAdd(p)
-                      setText('')
-                    }}
-                    className="flex min-h-11 w-full items-start gap-2 rounded-control px-3 py-2 text-left text-sm hover:bg-subtle"
-                  >
-                    <MapPin aria-hidden="true" size={16} className="mt-0.5 shrink-0 text-accent" />
-                    <span>
-                      <span className="font-semibold text-ink">{p.name}</span>
-                      {p.region && <span className="text-muted"> · {p.region}</span>}
-                      {typeof p.elevation_m === 'number' && <span className="text-muted"> · {formatElevation(p.elevation_m)}</span>}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
 
 function TripForm({ initial, tripId, members }) {
   const navigate = useNavigate()
@@ -251,7 +185,7 @@ function TripForm({ initial, tripId, members }) {
         {step === 2 && (
           <div className="grid gap-6 lg:grid-cols-2">
             <div className="flex flex-col gap-4">
-              <StopSearch onAdd={addStop} />
+              <PlaceSearch label="Add a stop" onSelect={addStop} showElevation />
               {v.stops.length === 0 && <p className="text-sm text-muted">No stops yet. Search for the first place you'll visit.</p>}
               <ol className="flex flex-col gap-3">
                 {v.stops.map((s, i) => (
