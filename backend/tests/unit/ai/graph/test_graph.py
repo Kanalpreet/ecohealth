@@ -38,9 +38,11 @@ def draft(action="Keep your inhaler close and use it as prescribed.", source_ids
         "summary": "Air quality is very poor today. Member 1 and Member 2 should keep outdoor time short.",
         "members": [
             {"label": "Member 1", "actions": [action, "Move exercise indoors today."],
+             "dos": ["Move exercise indoors today.", "Keep windows closed."], "donts": ["Avoid hard outdoor exercise."],
              "why": "Asthma raises sensitivity to smog, and the level today is Very High.",
              "source_ids": [*source_ids, *extra_sources]},
             {"label": "Member 2", "actions": ["Stay indoors in the most polluted hours.", "Keep windows closed."],
+             "dos": ["Stay indoors in the most polluted hours.", "Keep windows closed."], "donts": ["Avoid long walks outside."],
              "why": "Smog days are hard on the heart.", "source_ids": list(source_ids)},
         ],
     })
@@ -109,9 +111,11 @@ def test_levels_are_never_changed_by_agents(search_tool):
     lying = tool_call("AdviceDraft", {
         "summary": "Nothing to worry about today.",
         "members": [
-            {"label": "Member 1", "actions": ["Go out as usual.", "Enjoy the day."], "why": "The risk level is Low today.",
+            {"label": "Member 1", "actions": ["Go out as usual.", "Enjoy the day."],
+             "dos": ["Go out as usual.", "Enjoy the day."], "donts": ["Don't worry today."], "why": "The risk level is Low today.",
              "source_ids": []},
-            {"label": "Member 2", "actions": ["Go out as usual.", "Enjoy the day."], "why": "The risk level is Low today.",
+            {"label": "Member 2", "actions": ["Go out as usual.", "Enjoy the day."],
+             "dos": ["Go out as usual.", "Enjoy the day."], "donts": ["Don't worry today."], "why": "The risk level is Low today.",
              "source_ids": []},
         ],
     })
