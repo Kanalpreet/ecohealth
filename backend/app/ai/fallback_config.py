@@ -13,7 +13,7 @@ from typing import Final
 
 from app.ai.schemas import SourceRef
 
-TEMPLATE_VERSION: Final = "1.0.0"
+TEMPLATE_VERSION: Final = "1.1.0"  # 1.1.0 (A2): more sources, verified URLs, CDC title as published
 
 # How long advice stays valid (environment cache TTL is 30 min; forecasts change slowly).
 ADVICE_VALID_HOURS: Final = 3
@@ -25,22 +25,69 @@ DISCLAIMER: Final = (
     "qualified healthcare professional."
 )
 
-# Approved sources (the same ids will be offered to the LLM and the RAG index in A2/A3).
-# url=None until the team records a verified link for each.
+# Approved sources. The same ids are used by the knowledge cards (backend/knowledge/cards,
+# front matter `source_id`) and plan_config.SOURCE_IDS: every id here has at least one
+# card (tests/unit/ai/knowledge/test_cards.py). url is set only when the link was opened
+# and matched in a browser (go A2, 2026-12-07); None = not verified yet.
 SOURCES: Final[dict[str, SourceRef]] = {
+    "who_aqg_2021": SourceRef(
+        title="WHO global air quality guidelines: particulate matter (PM2.5 and PM10), ozone, nitrogen dioxide, sulfur dioxide and carbon monoxide (2021)",
+        publisher="World Health Organization (WHO)",
+        url="https://www.who.int/publications/i/item/9789240034228",
+    ),
+    "who_air": SourceRef(
+        title="Ambient (outdoor) air pollution (fact sheet, 2024)",
+        publisher="World Health Organization (WHO)",
+        url="https://www.who.int/news-room/fact-sheets/detail/ambient-(outdoor)-air-quality-and-health",
+    ),
     "cpcb_aqi": SourceRef(title="National Air Quality Index (2014)", publisher="Central Pollution Control Board (CPCB), MoEFCC"),
     "mohfw_air": SourceRef(title="Air pollution health advisories", publisher="Ministry of Health and Family Welfare (MoHFW)"),
     "ndma_heat": SourceRef(
         title="Guidelines for Preparation of Action Plan - Prevention and Management of Heat Wave (2019)",
         publisher="National Disaster Management Authority (NDMA)",
     ),
-    "who_heat": SourceRef(title="Heat and health", publisher="World Health Organization (WHO)"),
+    "imd_criteria": SourceRef(title="Heat wave and cold wave criteria", publisher="India Meteorological Department (IMD)"),
+    "who_heat": SourceRef(
+        title="Heat and health (fact sheet)",
+        publisher="World Health Organization (WHO)",
+        url="https://www.who.int/news-room/fact-sheets/detail/climate-change-heat-and-health",
+    ),
     "ndma_cold": SourceRef(title="Cold Wave Guidelines (2021)", publisher="National Disaster Management Authority (NDMA)"),
-    "who_uv": SourceRef(title="Global Solar UV Index: A Practical Guide (2002)", publisher="World Health Organization (WHO)"),
-    "gina_2024": SourceRef(title="Global Strategy for Asthma Management and Prevention (2024)", publisher="Global Initiative for Asthma (GINA)"),
-    "gold_2024": SourceRef(title="Global Strategy for Prevention, Diagnosis and Management of COPD (2024)", publisher="Global Initiative for Chronic Obstructive Lung Disease (GOLD)"),
+    "who_uv": SourceRef(
+        title="Global Solar UV Index: A Practical Guide (2002)",
+        publisher="World Health Organization (WHO)",
+        url="https://www.who.int/publications/i/item/9241590076",
+    ),
+    "gina_2024": SourceRef(
+        title="Global Strategy for Asthma Management and Prevention (2024)",
+        publisher="Global Initiative for Asthma (GINA)",
+        url="https://ginasthma.org/reports/",
+    ),
+    "gold_2024": SourceRef(
+        title="Global Strategy for Prevention, Diagnosis and Management of COPD (2024)",
+        publisher="Global Initiative for Chronic Obstructive Lung Disease (GOLD)",
+        url="https://goldcopd.org/2024-gold-report/",
+    ),
     "wms_altitude": SourceRef(title="Clinical Practice Guidelines for Prevention and Treatment of Acute Altitude Illness (2019 update)", publisher="Wilderness Medical Society"),
-    "cdc_altitude": SourceRef(title="CDC Yellow Book 2024: High-Elevation Travel & Altitude Illness", publisher="US Centers for Disease Control and Prevention (CDC)"),
+    "cdc_altitude": SourceRef(
+        title="CDC Yellow Book: High-Altitude Travel and Altitude Illness",
+        publisher="US Centers for Disease Control and Prevention (CDC)",
+        url="https://www.cdc.gov/yellow-book/hcp/environmental-hazards-risks/high-altitude-travel-and-altitude-illness.html",
+    ),
+    "ladakh_advisory": SourceRef(
+        title="Advisory for tourists visiting Ladakh (acclimatisation)",
+        publisher="UT Ladakh Department of Tourism / Health Department",
+    ),
+    "ncvbdc_vector": SourceRef(
+        title="Dengue, malaria and chikungunya prevention",
+        publisher="National Center for Vector Borne Diseases Control (NCVBDC, formerly NVBDCP), MoHFW",
+        url="https://ncvbdc.mohfw.gov.in/",
+    ),
+    "who_dengue": SourceRef(
+        title="Dengue and severe dengue (fact sheet, 2025)",
+        publisher="World Health Organization (WHO)",
+        url="https://www.who.int/news-room/fact-sheets/detail/dengue-and-severe-dengue",
+    ),
 }
 
 # Advice tiers by the engine's level. Low gets only the general texts.

@@ -9,6 +9,9 @@ venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+
+# ---- Local knowledge index and embedding model (KNOWLEDGE_INDEX_DIR / KNOWLEDGE_MODEL_CACHE_DIR) ----
+backend/.knowledge/
 .hypothesis/
 .coverage
 htmlcov/

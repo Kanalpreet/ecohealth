@@ -64,15 +64,19 @@ def build_provider_model(
     timeout = settings.llm_timeout_seconds
     max_tokens = settings.llm_max_output_tokens
     if name == "groq":
+        groq_model = settings.groq_fast_model if role in settings.fast_roles else settings.groq_model
         if settings.groq_api_key is None:
-            return None, settings.groq_model, "no GROQ_API_KEY"
+            return None, groq_model, "no GROQ_API_KEY"
         from langchain_groq import ChatGroq
 
+        # gpt-oss models reason before answering; "low" keeps runs inside Groq's free-tier
+        # tokens-per-minute limit (other models do not take the parameter).
+        extra = {"reasoning_effort": "low"} if groq_model.startswith("openai/gpt-oss") else {}
         model = ChatGroq(
-            model=settings.groq_model, api_key=settings.groq_api_key, temperature=temperature,
-            max_tokens=max_tokens, timeout=timeout, max_retries=0,
+            model=groq_model, api_key=settings.groq_api_key, temperature=temperature,
+            max_tokens=max_tokens, timeout=timeout, max_retries=0, **extra,
         )
-        return model, settings.groq_model, ""
+        return model, groq_model, ""
     if name == "gemini":
         if settings.gemini_api_key is None:
             return None, settings.gemini_model, "no GEMINI_API_KEY"

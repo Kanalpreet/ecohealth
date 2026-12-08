@@ -24,6 +24,12 @@ langchain-groq==1.2.1  # Groq (first provider)
 langchain-google-genai==4.5.3  # Gemini (second provider)
 langchain-ollama==1.2.0  # local Ollama (last fallback)
 langfuse==5.2.0  # optional tracing (LangChain callback)
+langgraph==1.2.25  # A3 multi-agent advice graph (StateGraph)
+
+# ---- Health knowledge base / local RAG (go A2, docs/ai.md section 11) ----
+fastembed==0.9.1  # local ONNX embeddings (bge-small-en-v1.5), no PyTorch
+chromadb==1.5.9  # vector index on local disk (telemetry switched off in code)
+PyYAML==6.0.4  # knowledge card front matter and the evaluation set
 
 # ---- Testing ----
 pytest==9.2.0

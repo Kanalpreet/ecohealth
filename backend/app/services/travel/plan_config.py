@@ -150,6 +150,20 @@ MOSQUITO_SEASONS: Final[tuple[tuple[str, tuple[float, float, float, float], tupl
 )
 SOURCE_MOSQUITO: Final = "NCVBDC (formerly NVBDCP), MoHFW: dengue and malaria seasonality"
 
+# Approved-source ids (app.ai.fallback_config.SOURCES, and the knowledge cards' source_id)
+# behind each source text above. Metadata for the AI layer and citations only: the plan
+# itself does not read it, so its output and PLAN_VERSION are unchanged (go A2).
+SOURCE_IDS: Final[dict[str, tuple[str, ...]]] = {
+    SOURCE_WMS: ("wms_altitude",),
+    SOURCE_CDC_ALTITUDE: ("cdc_altitude",),
+    SOURCE_LADAKH: ("ladakh_advisory",),
+    SOURCE_DOCTOR_CHECK: ("cdc_altitude", "wms_altitude", "ladakh_advisory"),
+    SOURCE_HEAT: ("imd_criteria", "ndma_heat"),
+    SOURCE_COLD: ("imd_criteria", "ndma_cold"),
+    SOURCE_AIR: ("cpcb_aqi", "mohfw_air"),
+    SOURCE_MOSQUITO: ("ncvbdc_vector",),
+}
+
 # ---------------------------------------------------------------------------
 # Packing checklist (item text, category). Texts are shown as-is and must be unique.
 # ---------------------------------------------------------------------------

@@ -10,7 +10,10 @@ Change SAFETY_RULES_VERSION whenever any rule, word or pattern changes.
 
 from typing import Final
 
-SAFETY_RULES_VERSION: Final = "1.0.0"
+# 1.1.0 (A2): fluid volumes, frequency only near medicine words, conditional "diagnosed with",
+# air concentrations (µg/m³).
+# 1.2.0 (A3): rule "percent_as_measurement".
+SAFETY_RULES_VERSION: Final = "1.2.0"
 
 # The one medicine word advice may use (always "as prescribed", never with a number).
 ALLOWED_MEDICINE_WORDS: Final = frozenset({"inhaler", "inhalers"})
@@ -28,6 +31,36 @@ FREQUENCY_PATTERNS: Final = (
     r"\b(once|twice|thrice|\d+\s*(x|times?)|(one|two|three|four)\s+times)\s*(a|per|each|every)?\s*(day|daily|night|week|hour)\b",
     r"\bevery\s+\d+\s*(hours?|hrs?|h)\b",
 )
+# Since 1.1.0 a frequency counts only NEAR a medicine word (same sentence, within
+# MEDICINE_CONTEXT_WINDOW characters before or after), so "check the AQI twice a day"
+# passes while "use your inhaler twice a day" and "take it 3 times daily" still fail.
+# Medicine nouns ...
+MEDICINE_CONTEXT_NOUNS: Final = (
+    "medicines?", "medications?", "meds", "drugs?", "doses?", "dosage", "tablets?", "tabs?", "pills?", "capsules?",
+    "syrups?", "puffs?", "drops", "injections?", "inhalers?", "sprays?", "sachets?", "ointments?", "creams?",
+    "prescriptions?", "remed(y|ies)",
+)
+# ... and verbs for giving or taking a medicine. "use" and "take" are broad on purpose
+# (conservative): "use it twice a day" is a schedule. "check" and "drink" are not here.
+MEDICINE_CONTEXT_VERBS: Final = (
+    "take", "takes", "taking", "give", "gives", "giving", "apply", "applies", "applying", "use", "uses", "using",
+    "repeat", "repeating", "inhale", "inhaling", "swallow", "swallowing", "administer", "administering",
+)
+MEDICINE_CONTEXT_WINDOW: Final = 40
+
+# Volumes of water, fluids or ORS are hydration advice, not doses ("500 ml of water").
+# A volume unit is allowed when a FLUID_WORDS word follows within FLUID_MAX_WORDS_BETWEEN
+# words AND its sentence has no medicine noun or name ("5 ml of syrup in water" still fails).
+VOLUME_UNITS: Final = frozenset({"ml", "cc"})  # compared lower-case; mg, mcg, IU are never allowed
+FLUID_WORDS: Final = (
+    "drinking water", "coconut water", "lemon water", "rice water", "oral rehydration solution", "nimbu pani",
+    "water", "fluids?", "liquids?", "ors", "buttermilk", "lassi", "juice", "soup",
+)
+FLUID_MAX_WORDS_BETWEEN: Final = 3  # "500 ml of clean, cool drinking water"
+
+# A unit followed by "/m³" (or "per cubic metre") is an air concentration, not a dose:
+# "PM2.5 above 15 µg/m³" (needed by the WHO Air Quality Guidelines knowledge cards).
+CONCENTRATION_SUFFIX: Final = r"\s*(/\s*m(³|3)|per\s+cubic\s+met(re|er)s?)"
 
 # ---- Rule "medicine_name": no medicine names except "inhaler". --------------------
 # Common Indian OTC and prescription drugs by group. Brand names are a gap (medical review).
@@ -79,6 +112,17 @@ DIAGNOSIS_PHRASES: Final = (
     r"\b(you|he|she|they) (are|is) suffering from\b",
     r"\bsymptoms? (of|indicate|suggest|mean) (that )?(you|he|she|they)\b",
 )
+# Conditional or group phrasing about an EXISTING diagnosis is not a diagnosis (1.1.0):
+# "if you have been diagnosed with asthma", "people diagnosed with heart disease". A
+# "diagnos..." match inside one of these spans is not counted. "You have asthma", "you are
+# suffering from X" and "this could be diagnosed as X" still fail.
+DIAGNOSIS_CONDITIONAL_PATTERNS: Final = (
+    r"\b(if|unless|whether|once)\s+(you|he|she|they|someone|anyone|a person|your (child|father|mother|family member))\s+"
+    r"(have|has|had|are|is|were|was)\s+((been|already|previously|ever)\s+){0,2}diagnosed\s+with\b",
+    r"\b(people|persons?|those|anyone|someone|children|adults|travell?ers|patients|individuals|women)\s+"
+    r"(((who|that)\s+(have|has|had|are|were|was)\s+((been|already|previously)\s+){0,2})|((already|previously)\s+))?"
+    r"diagnosed\s+with\b",
+)
 
 # ---- Rule "medication_change": telling someone to stop / change a medicine. -------
 MEDICATION_CHANGE_VERBS: Final = (
@@ -108,6 +152,17 @@ MEDICATION_PASSIVE_WINDOW: Final = 25  # characters between the medication word 
 # before the verb exempts the match. (Medical review: is even that wording wanted?)
 NEGATIONS: Final = ("do not", "don't", "dont", "never", "not", "without")
 NEGATION_WINDOW: Final = 12
+
+# ---- Rule "percent_as_measurement": a percentage in a sentence about air, heat or cold
+# is almost always a risk-engine share (contributions_pct) presented as a measurement
+# ("air quality is very poor (93.2%)"). Humidity is a real percentage and is allowed.
+PERCENT_PATTERN: Final = r"\d+(\.\d+)?\s*(%|per\s?cent\b)"
+PERCENT_ENVIRONMENT_WORDS: Final = (
+    "air", "aqi", "pollution", "polluted", "smog", r"pm2\.5", "pm10", "particle", "particles",
+    "heat", "hot", "temperature", "temperatures", "cold", "uv",
+)
+PERCENT_ALLOWED_WORDS: Final = ("humidity",)
+PERCENT_RATE_SUFFIX: Final = r"\s+(per|for every|each)\b"  # "10 percent per 1,000 m" is a rate
 
 # ---- Rule "level_contradiction": text must not disagree with the engine. ----------
 LEVEL_WORDS: Final = ("very high", "dangerous", "moderate", "high", "low")  # longest first

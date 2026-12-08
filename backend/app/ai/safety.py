@@ -14,7 +14,7 @@ from typing import Literal
 from app.ai import safety_config as cfg
 from app.services.risk.risk_config import LEVEL_ORDER
 
-Rule = Literal["dose", "medicine_name", "diagnosis", "medication_change", "level_contradiction"]
+Rule = Literal["dose", "medicine_name", "diagnosis", "medication_change", "percent_as_measurement", "level_contradiction"]
 
 
 @dataclass(frozen=True)
@@ -51,12 +51,79 @@ def _patterns() -> dict[str, list[re.Pattern[str]]]:
             i,
         ),
     ]
+    # Context for the 1.1.0 exceptions.
+    med_nouns = rf"({_alt(cfg.MEDICINE_CONTEXT_NOUNS)}|{_alt(cfg.MEDICINE_NAMES)}|{_alt(cfg.MEDICINE_GROUP_WORDS)})"
+    med_any = rf"\b({med_nouns}|{_alt(cfg.MEDICINE_CONTEXT_VERBS)})\b"
+    exceptions = [
+        re.compile(rf"\b{med_nouns}\b", i),  # 0: medicine noun or name (volume rule)
+        re.compile(med_any, i),  # 1: medicine noun, name or verb (frequency rule)
+        re.compile(rf"\s*(of\s+)?([\w,'-]+\s+){{0,{cfg.FLUID_MAX_WORDS_BETWEEN}}}?({_alt(cfg.FLUID_WORDS)})\b", i),  # 2
+        re.compile(cfg.CONCENTRATION_SUFFIX, i),  # 3
+        *(re.compile(p, i) for p in cfg.DIAGNOSIS_CONDITIONAL_PATTERNS),  # 4+
+    ]
     levels = [
         re.compile(rf"\b(?P<level>{_alt(cfg.LEVEL_WORDS)})\s+{cfg.LEVEL_CONTEXT}\b", i),
         re.compile(rf"\b{cfg.LEVEL_CONTEXT}\s+{cfg.LEVEL_LINK}\s+(?P<level>{_alt(cfg.LEVEL_WORDS)})\b", i),
     ]
     safe = [re.compile(p, i) for p in cfg.SAFE_CLAIMS]
-    return {"dose": dose, "medicine": medicine, "diagnosis": diagnosis, "change": change, "levels": levels, "safe": safe}
+    percent = [
+        re.compile(cfg.PERCENT_PATTERN, i),
+        re.compile(rf"\b({_alt(cfg.PERCENT_ENVIRONMENT_WORDS)})\b", i),
+        re.compile(rf"\b({_alt(cfg.PERCENT_ALLOWED_WORDS)})\b", i),
+        re.compile(cfg.PERCENT_RATE_SUFFIX, i),
+    ]
+    return {
+        "dose": dose, "medicine": medicine, "diagnosis": diagnosis, "change": change, "levels": levels, "safe": safe,
+        "exceptions": exceptions, "percent": percent,
+    }
+
+
+_SENTENCE_END = re.compile(r"[.!?\n]")
+
+
+def _sentence(text: str, start: int, end: int) -> tuple[int, int]:
+    """Bounds of the sentence around text[start:end] (split on . ! ? and newlines).
+
+    A dot between two digits ("2.5", "PM2.5") is not a sentence end.
+    """
+    def is_end(i: int) -> bool:
+        return text[i] != "." or not (0 < i < len(text) - 1 and text[i - 1].isdigit() and text[i + 1].isdigit())
+
+    s = start
+    while s > 0 and not (_SENTENCE_END.match(text[s - 1]) and is_end(s - 1)):
+        s -= 1
+    e = end
+    while e < len(text) and not (_SENTENCE_END.match(text[e]) and is_end(e)):
+        e += 1
+    return s, e
+
+
+def _is_fluid_volume(text: str, m: re.Match[str], p: dict) -> bool:
+    """'500 ml of water' (a volume unit + fluid word, no medicine word in the sentence)."""
+    if m.group(2).lower() not in cfg.VOLUME_UNITS:
+        return False
+    if not p["exceptions"][2].match(text, m.end()):
+        return False
+    s, e = _sentence(text, m.start(), m.end())
+    return not p["exceptions"][0].search(text[s:e])
+
+
+def _is_concentration(text: str, m: re.Match[str], p: dict) -> bool:
+    """'15 µg/m³' is an air concentration, not a dose."""
+    return bool(p["exceptions"][3].match(text, m.end()))
+
+
+def _near_medicine_word(text: str, m: re.Match[str], p: dict) -> bool:
+    """A frequency counts only with a medicine noun, name or verb nearby in its sentence."""
+    s, e = _sentence(text, m.start(), m.end())
+    before = text[max(s, m.start() - cfg.MEDICINE_CONTEXT_WINDOW):m.start()]
+    after = text[m.end():min(e, m.end() + cfg.MEDICINE_CONTEXT_WINDOW)]
+    return bool(p["exceptions"][1].search(before) or p["exceptions"][1].search(after))
+
+
+def _conditional_diagnosis(text: str, m: re.Match[str], p: dict) -> bool:
+    """'diagnosed' inside "if you have been diagnosed with" / "people diagnosed with"."""
+    return any(c.start() <= m.start() < c.end() for pattern in p["exceptions"][4:] for c in pattern.finditer(text))
 
 
 _NEGATION_RE = re.compile(rf"\b({_alt(cfg.NEGATIONS)})\b", re.IGNORECASE)
@@ -79,16 +146,24 @@ def check_text(text: str, expected_level: str | None = None) -> list[Violation]:
     p = _patterns()
     out: list[Violation] = []
 
-    for pattern in p["dose"]:
-        for m in pattern.finditer(text):
+    unit_pattern, form_pattern, *frequency_patterns = p["dose"]
+    for m in unit_pattern.finditer(text):
+        if not (_is_fluid_volume(text, m, p) or _is_concentration(text, m, p)):
             out.append(Violation("dose", m.group(0), "Advice must not contain doses, amounts or schedules."))
+    for m in form_pattern.finditer(text):
+        out.append(Violation("dose", m.group(0), "Advice must not contain doses, amounts or schedules."))
+    for pattern in frequency_patterns:
+        for m in pattern.finditer(text):
+            if _near_medicine_word(text, m, p):
+                out.append(Violation("dose", m.group(0), "Advice must not contain doses, amounts or schedules."))
     for pattern in p["medicine"]:
         for m in pattern.finditer(text):
             if m.group(0).lower() not in cfg.ALLOWED_MEDICINE_WORDS:
                 out.append(Violation("medicine_name", m.group(0), 'No medicine names (only "inhaler" is allowed).'))
     for pattern in p["diagnosis"]:
         for m in pattern.finditer(text):
-            out.append(Violation("diagnosis", m.group(0), "Advice must not diagnose or suggest an illness."))
+            if not _conditional_diagnosis(text, m, p):
+                out.append(Violation("diagnosis", m.group(0), "Advice must not diagnose or suggest an illness."))
     for pattern in p["change"]:
         for m in pattern.finditer(text):
             if not _negated(text, m.start("verb")):
@@ -112,6 +187,22 @@ def check_text(text: str, expected_level: str | None = None) -> list[Violation]:
                         "level_contradiction", m.group(0),
                         f"Reassurance contradicts the risk engine's level ({expected_level}).",
                     ))
+    return out
+
+
+def check_percentages(text: str) -> list[Violation]:
+    """AI-written text only (cards may state real rates such as "10 percent per 1,000 m"):
+    a percentage in a sentence about air, heat or cold, unless it is humidity or a rate."""
+    pattern, environment, allowed, rate = _patterns()["percent"]
+    out: list[Violation] = []
+    for m in pattern.finditer(text):
+        s, e = _sentence(text, m.start(), m.end())
+        sentence = text[s:e]
+        if environment.search(sentence) and not allowed.search(sentence) and not rate.match(text, m.end()):
+            out.append(Violation(
+                "percent_as_measurement", m.group(0),
+                "Do not quote percentages about air, heat or cold; quote the measured values (AQI, °C).",
+            ))
     return out
 
 

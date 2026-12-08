@@ -107,6 +107,9 @@ class Settings(BaseSettings):
     # Ollama) is skipped automatically.
     llm_provider_order: str = "groq,gemini,ollama"
     groq_model: str = "openai/gpt-oss-120b"
+    # Smaller/faster Groq model for the roles listed in LLM_FAST_ROLES (go A3).
+    groq_fast_model: str = "openai/gpt-oss-20b"
+    llm_fast_roles: str = "context_analyst,health_knowledge,safety_reviewer"
     gemini_model: str = "gemini-3.5-flash-lite"
     ollama_model: str = "llama3.2:3b"
     groq_api_key: SecretStr | None = None
@@ -120,7 +123,8 @@ class Settings(BaseSettings):
     # Usage limits: one "run" = one advice generation (all agent calls inside it). Over the
     # limit -> template advice, not an error. Days are UTC calendar days.
     ai_user_daily_run_limit: int = Field(default=10, ge=0, le=1000)
-    ai_global_daily_run_limit: int = Field(default=500, ge=0, le=100_000)
+    # Global default sized for Groq's free tier (one run is ~4-8 LLM calls, a few thousand tokens).
+    ai_global_daily_run_limit: int = Field(default=50, ge=0, le=100_000)
     # Langfuse cloud tracing: on only when both keys are set and this is true.
     langfuse_enabled: bool = True
     langfuse_public_key: SecretStr | None = None
@@ -128,6 +132,26 @@ class Settings(BaseSettings):
     langfuse_base_url: str = "https://cloud.langfuse.com"
     # false = traces keep only timings, models, tokens and tags; prompt/response text is redacted.
     langfuse_capture_content: bool = True
+
+    # ---- Health knowledge base / RAG (go A2), see docs/ai.md section 11 ----
+    # Relative paths are resolved against backend/. Both folders are gitignored.
+    knowledge_cards_dir: Path = Path("knowledge/cards")
+    knowledge_index_dir: Path = Path(".knowledge/index")  # ChromaDB persistent folder
+    knowledge_model_cache_dir: Path = Path(".knowledge/models")  # embedding model, downloaded once
+    knowledge_embedding_model: str = "BAAI/bge-small-en-v1.5"  # fastembed (ONNX, quantised)
+    # Results below this cosine similarity are dropped (an empty list beats a weak match).
+    knowledge_min_score: float = Field(default=0.5, ge=0.0, le=1.0)
+    # Rebuild the index on first use when the cards, model or chunk settings changed.
+    knowledge_auto_rebuild: bool = True
+
+    @field_validator("knowledge_cards_dir", "knowledge_index_dir", "knowledge_model_cache_dir")
+    @classmethod
+    def knowledge_path_from_backend(cls, value: Path) -> Path:
+        return value if value.is_absolute() else (BACKEND_DIR / value).resolve()
+
+    @property
+    def fast_roles(self) -> set[str]:
+        return {r.strip() for r in self.llm_fast_roles.split(",") if r.strip()}
 
     @property
     def llm_providers(self) -> list[str]:
