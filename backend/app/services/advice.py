@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.ai import fallback_config as fcfg
 from app.ai.graph import AdviceDeps, AdviceRun
-from app.ai.llm import ROLES, ResilientChatModel, get_chat_model
+from app.ai.llm import AGENT_ROLES, ResilientChatModel, get_chat_model
 from app.ai.schemas import FamilyAdvice, TripAdvice
 from app.ai.usage import SqlUsageStore, UsageLimiter
 from app.models import Advice, User
@@ -46,6 +46,14 @@ class AIToolkit:
 
     model_for: Callable[[str], ResilientChatModel] = get_chat_model
     search_tool_factory: Callable[[], Any] | None = None
+    retriever_factory: Callable[[], Any] | None = None  # Phase 2: hybrid knowledge search
+
+    def retriever(self) -> Callable[[], Any]:
+        if self.retriever_factory is not None:
+            return self.retriever_factory
+        from app.ai.knowledge.hybrid import get_hybrid_retriever
+
+        return get_hybrid_retriever
 
     def search_tool(self) -> Any:
         if self.search_tool_factory is not None:
@@ -74,7 +82,7 @@ def get_row(db: Session, user: User, scope: Scope, for_date: date, trip_id: uuid
 
 def to_advice(row: Advice) -> FamilyAdvice | TripAdvice:
     model = TripAdvice if row.scope == "trip" else FamilyAdvice
-    return model.model_validate({**row.content, "id": row.id})
+    return model.model_validate({**row.content, "id": row.id, "run_id": row.run_id})
 
 
 def check_refresh_allowed(db: Session, user: User, now: datetime) -> None:
@@ -92,8 +100,9 @@ def ai_deps(db: Session, user: User, toolkit: AIToolkit) -> AdviceDeps:
         note = NOTE_LIMIT if decision.reason in ("user_limit", "global_limit") else fcfg.TEMPLATE_NOTE
         return AdviceDeps(models=None, skip_note=note)
     try:
-        models = {role: toolkit.model_for(role) for role in ROLES}
-        return AdviceDeps(models=models, search_tool=toolkit.search_tool())
+        # Phase 2: one model per agent role; the knowledge search is a tool of the Research agent.
+        models = {role: toolkit.model_for(role) for role in AGENT_ROLES}
+        return AdviceDeps(models=models)
     except Exception as exc:  # noqa: BLE001 - AIUnavailable (no provider) etc.: template, run given back
         logger.info("advice: AI not available (%s)", type(exc).__name__)
         limiter.store.decrement(user.id, limiter.clock().astimezone(UTC).date())
@@ -103,7 +112,7 @@ def ai_deps(db: Session, user: User, toolkit: AIToolkit) -> AdviceDeps:
 
 def store(
     db: Session, user: User, scope: Scope, for_date: date, run: AdviceRun, *,
-    trip_id: uuid.UUID | None = None, refresh: bool = False,
+    trip_id: uuid.UUID | None = None, refresh: bool = False, run_id: uuid.UUID | None = None,
 ) -> FamilyAdvice | TripAdvice:
     """Insert or replace the advice of that day (and trip). Unavailable advice is not stored."""
     advice = run.advice
@@ -111,7 +120,7 @@ def store(
         return advice
     content = advice.model_dump(mode="json", exclude={"id"})
     values = {"user_id": user.id, "scope": scope, "trip_id": trip_id, "for_date": for_date, "content": content,
-              "source": advice.source, "model": run.model, "refresh_count": 1 if refresh else 0}
+              "source": advice.source, "model": run.model, "refresh_count": 1 if refresh else 0, "run_id": run_id}
     stmt = insert(Advice).values(**values)
     if scope == "daily":
         target = {"index_elements": [Advice.user_id, Advice.for_date], "index_where": Advice.scope == "daily"}
@@ -122,7 +131,7 @@ def store(
         **target,
         set_={
             "content": stmt.excluded.content, "source": stmt.excluded.source, "model": stmt.excluded.model,
-            "created_at": datetime.now(UTC), "useful": None, "feedback_at": None,
+            "created_at": datetime.now(UTC), "useful": None, "feedback_at": None, "run_id": stmt.excluded.run_id,
             "refresh_count": Advice.refresh_count + (1 if refresh else 0),
         },
     ).returning(Advice.id)

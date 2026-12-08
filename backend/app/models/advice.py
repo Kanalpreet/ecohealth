@@ -44,6 +44,8 @@ class Advice(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     useful: Mapped[bool | None] = mapped_column(Boolean)
     feedback_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Phase 2: the agent run that produced it (NULL for advice from before Phase 2).
+    run_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("agent_runs.id", ondelete="SET NULL"), index=True)
 
     def __repr__(self) -> str:
         return f"Advice(id={self.id!s}, scope={self.scope!r})"

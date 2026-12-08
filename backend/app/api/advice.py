@@ -1,19 +1,17 @@
-"""Advice API (go A3), see docs/api-contract-advice.md.
+"""Advice API (go A3, Phase 2 agents), see docs/api-contract-advice.md and api-contract-phase2.md.
 
 Owner-scoped: another user's advice or trip returns 404. AI problems are never errors:
 the response is then the template advice. Endpoints are sync (DB in the thread pool);
-the async graph and environment calls run on the event loop via anyio.from_thread.
+advice that is not cached yet is generated now by the Phase 2 agent graph (an agent run
+is recorded, see app/services/agent_runs.py).
 """
 
-import functools
 import uuid
 from datetime import UTC, datetime
 from typing import Annotated
 
-import anyio.from_thread
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 
-from app.ai.graph import HomeInputs, MemberInput, TripInputs, run_advice
 from app.ai.schemas import FamilyAdvice, TripAdvice
 from app.api.deps import CurrentUser, DbDep
 from app.api.risk import EnvironmentDep, HomeDep
@@ -21,8 +19,7 @@ from app.api.trips import TravelEnvDep, owned_trip
 from app.models import User
 from app.schemas.advice import AdviceFeedback
 from app.services import advice as service
-from app.services import family
-from app.services.travel.models import trip_input
+from app.services import agent_runs, family
 
 router = APIRouter(tags=["advice"])
 
@@ -36,23 +33,19 @@ def get_ai_toolkit() -> service.AIToolkit:
 ToolkitDep = Annotated[service.AIToolkit, Depends(get_ai_toolkit)]
 
 
-def _secrets(user: User) -> list:
-    return [user.id, user.email, user.home_lat, user.home_lon]
+def generate(db, user: User, kind: str, environment, toolkit, *, trip_id: uuid.UUID | None = None,
+             refresh: bool = False) -> FamilyAdvice | TripAdvice:
+    """Create an agent run and execute it now (in this worker thread), sharing the request session."""
+    run = agent_runs.create_run(db, user, kind, trip_id)
+    request = agent_runs.RunRequest(run_id=run.id, user_id=user.id, kind=kind, trip_id=trip_id,
+                                    environment=environment, toolkit=toolkit, refresh=refresh)
+    return agent_runs.execute_run(request, agent_runs.shared_session_factory(db), raise_errors=True)
 
 
 def _generate_today(db, user: User, home, environment, toolkit, *, refresh: bool) -> FamilyAdvice:
-    members = family.list_members(db, user, with_routines=True)
-    if not members:
+    if not family.list_members(db, user):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NO_MEMBERS)
-    now = datetime.now(UTC)
-    snapshot = anyio.from_thread.run(environment.get_snapshot, home.latitude, home.longitude)
-    inputs = HomeInputs(
-        members=[MemberInput.from_orm(m) for m in members], snapshot=snapshot, timezone=home.timezone,
-        account_name=user.name, secrets=_secrets(user),
-    )
-    deps = service.ai_deps(db, user, toolkit)
-    run = anyio.from_thread.run(functools.partial(run_advice, inputs, deps, now=now))
-    return service.store(db, user, "daily", service.local_today(user, now), run, refresh=refresh)
+    return generate(db, user, "daily", environment, toolkit, refresh=refresh)
 
 
 @router.get("/advice/today", response_model=FamilyAdvice)
@@ -92,11 +85,7 @@ def trip_advice(trip_id: uuid.UUID, user: CurrentUser, db: DbDep, environment: T
     row = service.get_row(db, user, "trip", today, trip.id)
     if row is not None:
         return service.to_advice(row)
-    inputs = TripInputs(trip=trip_input(trip, user.timezone), environment=environment,
-                        account_name=user.name, secrets=_secrets(user))
-    deps = service.ai_deps(db, user, toolkit)
-    run = anyio.from_thread.run(functools.partial(run_advice, inputs, deps, now=now))
-    return service.store(db, user, "trip", today, run, trip_id=trip.id)
+    return generate(db, user, "trip", environment, toolkit, trip_id=trip.id)
 
 
 @router.post("/advice/{advice_id}/feedback", status_code=status.HTTP_204_NO_CONTENT)

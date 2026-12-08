@@ -177,3 +177,11 @@ class KnowledgeIndex:
         ):
             hits.append(Hit(meta["card_id"], text, 1.0 - float(distance), dict(meta)))
         return hits
+
+
+def all_chunks(index: KnowledgeIndex) -> list[tuple[str, str, dict[str, Any]]]:
+    """Every stored chunk as (chunk id, text, metadata): the BM25 keyword index is built from these."""
+    collection = index._open()
+    with index._lock:
+        got = collection.get(include=["documents", "metadatas"])
+    return [(i, t, dict(m)) for i, t, m in zip(got["ids"], got["documents"], got["metadatas"], strict=True)]
