@@ -6,6 +6,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from sqlalchemy import CheckConstraint, DateTime, Numeric, String, func, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.constants import (
@@ -59,6 +60,8 @@ class User(Base):
         default=DEFAULT_TIMEZONE,
         server_default=text(f"'{DEFAULT_TIMEZONE}'"),
     )
+    # Emergency card: [{name, phone}], at most 3 (validated by the schemas).
+    emergency_contacts: Mapped[list[dict]] = mapped_column(JSONB, default=list, server_default=text("'[]'::jsonb"))
     # Set by the server when the user gives consent; never accepted from clients.
     consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

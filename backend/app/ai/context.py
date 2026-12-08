@@ -77,9 +77,23 @@ class PseudonymMap:
         return out[:max_length]
 
 
+# Phase 1 relations -> labels. "other" (or no relation) gets "Member N".
+RELATION_LABELS: dict[str, str] = {
+    "self": "Account holder", "father": "Father", "mother": "Mother", "spouse": "Spouse", "son": "Son",
+    "daughter": "Daughter", "brother": "Brother", "sister": "Sister", "grandfather": "Grandfather",
+    "grandmother": "Grandmother",
+}
+
+
 def _relation_label(member: Any, index: int, used: set[str]) -> str:
     relation = getattr(member, "relation", None)
-    base = relation.strip().title()[:30] if isinstance(relation, str) and relation.strip() else f"Member {index}"
+    key = relation.strip().lower() if isinstance(relation, str) else ""
+    if key in RELATION_LABELS:
+        base = RELATION_LABELS[key]
+    elif key and key != "other":
+        base = relation.strip().title()[:30]
+    else:
+        base = f"Member {index}"
     label, n = base, 2
     while label in used:
         label, n = f"{base} {n}", n + 1
@@ -145,10 +159,13 @@ class RoutineContext(_Ctx):
     level: str | None = None
 
 
+AgeGroup = Literal["young child", "child", "adult", "older adult", "unknown"]
+
+
 class MemberContext(_Ctx):
     label: str
-    age: int
-    age_group: Literal["young child", "child", "adult", "older adult"]
+    age: int | None
+    age_group: AgeGroup
     conditions: list[str]  # approved condition codes only
     sensitivity: float
     level: str | None  # from the risk engine; the LLM must not change it
@@ -161,7 +178,7 @@ class MemberContext(_Ctx):
 
 class TravellerContext(_Ctx):
     label: str
-    age: int
+    age: int | None
     conditions: list[str]
     level: str | None
     score: int | None
@@ -233,7 +250,9 @@ def _round(value: Any) -> Any:
     return round(value, FLOAT_DECIMALS) if isinstance(value, float) else value
 
 
-def age_group(age: int) -> Literal["young child", "child", "adult", "older adult"]:
+def age_group(age: int | None) -> AgeGroup:
+    if age is None:
+        return "unknown"
     if age < 5:
         return "young child"
     if age < 12:
@@ -337,7 +356,7 @@ def build_trip_context(
     travellers = [
         TravellerContext(
             label=pmap.label(t.member_id) or "Traveller",
-            age=by_id[t.member_id].age if t.member_id in by_id else 0,
+            age=by_id[t.member_id].age if t.member_id in by_id else None,
             conditions=_conditions(by_id[t.member_id].conditions or []) if t.member_id in by_id else [],
             level=t.level, score=t.score, top_factors=list(t.top_factors), worst_stop_position=t.worst_stop_position,
         )

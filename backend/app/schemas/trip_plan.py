@@ -138,6 +138,17 @@ class PlanFreshness(BaseModel):
     fetched_at: AwareDatetime
 
 
+class PlanLeg(BaseModel):
+    """Phase 1: one leg between consecutive stops (changes are "to minus from")."""
+
+    from_name: str
+    to_name: str
+    altitude_change_m: float | None  # None if either elevation is unknown
+    temp_change_c: float | None  # change of the daily maximum; None if unknown
+    aqi_change: float | None  # change of the forecast max AQI; None if unknown (e.g. beyond the forecast)
+    precautions: list[str]  # 1-3
+
+
 class TripPlan(BaseModel):
     # ---- contract fields used by the frontend ----
     trip_id: uuid.UUID
@@ -160,3 +171,4 @@ class TripPlan(BaseModel):
     hospital_notes: list[str]
     data_freshness: list[PlanFreshness]
     attributions: list[str]
+    legs: list[PlanLeg] = []  # Phase 1

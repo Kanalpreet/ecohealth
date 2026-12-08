@@ -8,7 +8,7 @@ from app.core.constants import PASSWORD_MAX_LENGTH
 from app.schemas.advice import AdviceExport
 from app.schemas.alert import AlertExport, AlertSettingsRead
 from app.schemas.common import InputSchema
-from app.schemas.family_member import FamilyMemberRead
+from app.schemas.family_member import Age, FamilyMemberRead
 from app.schemas.routine import RoutineRead
 from app.schemas.trip import TripRead
 from app.schemas.user import UserCreate, UserRead
@@ -18,6 +18,8 @@ class RegisterRequest(UserCreate):
     """Sign-up body: UserCreate plus explicit consent (sets users.consent_at)."""
 
     consent: bool
+    # Optional: your own age for your profile (the self member). Can be added later.
+    age: Age | None = None
 
     @model_validator(mode="after")
     def consent_required(self) -> Self:

@@ -12,7 +12,8 @@ advice is limited to "see / ask a doctor".
 
 from typing import Final
 
-PLAN_VERSION: Final = "1.0.0"
+# 1.1.0 (Phase 1): legs between stops; trek/high-altitude checklist items.
+PLAN_VERSION: Final = "1.1.0"
 
 DISCLAIMER: Final = (
     "EcoHealth is a risk-awareness prototype, not a diagnostic tool and not medical advice. "
@@ -198,7 +199,18 @@ HIGH_UV_INDEX: Final = 8.0
 UV_ITEMS: Final = (ITEM_SUNSCREEN, ITEM_SUNGLASSES, ITEM_HAT)
 MOSQUITO_ITEMS: Final = (ITEM_REPELLENT, ITEM_LONG_SLEEVES)  # NCVBDC personal protection
 AIR_ITEMS: Final = (ITEM_N95,)
-TREK_ITEMS: Final = (ITEM_FIRST_AID,)
+# Phase 1 trek / high-altitude items. OWN JUDGEMENT, NEEDS MEDICAL REVIEW.
+ITEM_OXYGEN = "Portable oxygen can (for emergencies at high altitude)"
+ITEM_EXTRA_WATER = "Extra water (a spare bottle or hydration pack)"
+ITEM_SNACKS = "Energy snacks (nuts, dry fruit, energy bars)"
+ITEM_RAIN = "Rain gear (rain jacket or poncho, waterproof bag cover)"
+TREK_ITEMS: Final = (ITEM_FIRST_AID, ITEM_EXTRA_WATER, ITEM_SNACKS, ITEM_WARM)
+OXYGEN_FROM_ELEVATION_M: Final = 3500.0  # NEEDS MEDICAL REVIEW (CDC/WMS: "very high" altitude starts here)
+OXYGEN_ITEMS: Final = (ITEM_OXYGEN,)
+# IMD: the southwest monsoon season is June to September. Rain gear for treks and
+# high-altitude trips with any day in these months.
+MONSOON_MONTHS: Final = frozenset({6, 7, 8, 9})
+RAIN_ITEMS: Final = (ITEM_RAIN,)
 BEACH_ITEMS: Final = (ITEM_SUNSCREEN, ITEM_HAT, ITEM_WATER)
 
 # Risk factor -> label shown as a stop's key risk.
@@ -211,3 +223,22 @@ FACTOR_LABELS: Final[dict[str, str]] = {
     "altitude": "Altitude",
 }
 KEY_RISKS_MAX: Final = 3
+
+# ---------------------------------------------------------------------------
+# Legs between consecutive stops (Phase 1). Deterministic precautions, 1-3 per leg.
+# Thresholds are OWN JUDGEMENT and NEED MEDICAL REVIEW. Altitude wording paraphrases
+# WMS 2019 (gradual ascent); heat/cold/air wording the same sources as FACTOR_ACTIONS.
+# ---------------------------------------------------------------------------
+LEG_MAX_PRECAUTIONS: Final = 3
+LEG_BIG_CLIMB_M: Final = 1000.0  # climb of this much or more to a stop at/above HIGH_ALTITUDE_M
+LEG_HIGH_ALTITUDE_M: Final = 2500.0
+LEG_VERY_HIGH_ALTITUDE_M: Final = 3500.0
+LEG_TEMP_CHANGE_C: Final = 8.0  # change of daily maximum temperature
+LEG_AQI_RISE: Final = 100.0
+LEG_POOR_AQI: Final = 200.0  # CPCB "Poor" starts above 200
+LEG_CLIMB_TEXT: Final = "You climb about {m} m: go up slowly and rest on arrival before going higher."
+LEG_VERY_HIGH_TEXT: Final = "Above 3,500 m: take it easy on the first day and do not go higher if anyone feels unwell."
+LEG_COLDER_TEXT: Final = "About {c} °C colder by day: keep warm layers within reach."
+LEG_WARMER_TEXT: Final = "About {c} °C warmer by day: drink water regularly and wear light clothes."
+LEG_AIR_TEXT: Final = "Air quality is worse here: limit hard outdoor activity."
+LEG_DEFAULT_TEXT: Final = "Carry water and take breaks on the way."

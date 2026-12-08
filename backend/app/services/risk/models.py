@@ -23,7 +23,7 @@ class MemberProfile(_Model):
     model_config = ConfigDict(frozen=True, from_attributes=True)
 
     name: str | None = None
-    age: int = Field(ge=AGE_MIN, le=AGE_MAX)
+    age: int | None = Field(default=None, ge=AGE_MIN, le=AGE_MAX)  # None = not given
     conditions: list[str] = Field(default_factory=list)
     sensitivity: float = Field(default=SENSITIVITY_DEFAULT, ge=SENSITIVITY_MIN, le=SENSITIVITY_MAX)
 

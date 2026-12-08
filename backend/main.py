@@ -18,6 +18,7 @@ from app.api.auth import router as auth_router
 from app.api.health import router as health_router
 from app.api.me import router as me_router
 from app.api.members import router as members_router
+from app.api.places import router as places_router
 from app.api.risk import router as risk_router
 from app.api.trips import router as trips_router
 from app.core.config import ConfigurationError, get_settings
@@ -67,3 +68,4 @@ app.include_router(risk_router)
 app.include_router(trips_router)
 app.include_router(alerts_router)
 app.include_router(advice_router)
+app.include_router(places_router)

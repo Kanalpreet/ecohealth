@@ -3,16 +3,22 @@
 Another user's member or routine returns 404, exactly like a missing one.
 """
 
+import logging
 import uuid
 
+import anyio.from_thread
 from fastapi import APIRouter, HTTPException, Response, status
 
 from app.api.deps import CurrentUser, DbDep
 from app.models import FamilyMember, User
-from app.schemas.family_member import FamilyMemberCreate, FamilyMemberRead, FamilyMemberUpdate
+from app.schemas.family_member import AcceptSuggestions, FamilyMemberCreate, FamilyMemberRead, FamilyMemberUpdate
+from app.schemas.health import ClimateProfile
 from app.schemas.routine import RoutineCreate, RoutineRead, RoutineUpdate
 from app.services import family
-from app.services.family import LimitReachedError, NotFoundError
+from app.services.climate_profile import climate_profile
+from app.services.family import LimitReachedError, NotFoundError, SelfMemberError
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/members", tags=["members"])
 
@@ -25,6 +31,32 @@ def owned_member(db: DbDep, user: User, member_id: uuid.UUID) -> FamilyMember:
         return family.get_member(db, user, member_id)
     except NotFoundError:
         raise _MEMBER_NOT_FOUND from None
+
+
+def _conflict(exc: Exception) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+
+
+def refresh_suggestions(db: DbDep, user: User, member: FamilyMember) -> None:
+    """After health_notes changed: one fast LLM call fills condition_suggestions.
+    Never fails the request (the notes are already committed)."""
+    if not member.health_notes:
+        return
+    from app.ai.conditions import suggest_conditions  # LLM SDKs load only when needed
+
+    async def run() -> list[dict]:
+        return await suggest_conditions(
+            member.health_notes, member=member, account_name=user.name,
+            secrets=[user.id, user.email, user.home_lat, user.home_lon], existing=member.conditions,
+        )
+
+    try:
+        member.condition_suggestions = anyio.from_thread.run(run)
+        db.commit()
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        logger.warning("Condition suggestion step failed: %s", type(exc).__name__)
+    db.refresh(member)
 
 
 # ---- members ----
@@ -40,9 +72,11 @@ def create_member(body: FamilyMemberCreate, user: CurrentUser, db: DbDep) -> Fam
     try:
         member = family.create_member(db, user, body.model_dump())
     except LimitReachedError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from None
+        raise _conflict(exc) from None
     db.commit()
     db.refresh(member)
+    if member.health_notes:
+        refresh_suggestions(db, user, member)
     return FamilyMemberRead.model_validate(member)
 
 
@@ -54,17 +88,43 @@ def read_member(member_id: uuid.UUID, user: CurrentUser, db: DbDep) -> FamilyMem
 @router.patch("/{member_id}", response_model=FamilyMemberRead)
 def update_member(member_id: uuid.UUID, body: FamilyMemberUpdate, user: CurrentUser, db: DbDep) -> FamilyMemberRead:
     member = owned_member(db, user, member_id)
-    family.update_member(db, member, body.model_dump(exclude_unset=True))
+    changes = body.model_dump(exclude_unset=True)
+    try:
+        family.update_member(db, member, changes)
+    except SelfMemberError as exc:
+        raise _conflict(exc) from None
     db.commit()
     db.refresh(member)
+    if "condition_suggestions" in changes:  # set by update_member when the notes changed
+        refresh_suggestions(db, user, member)
     return FamilyMemberRead.model_validate(member)
 
 
 @router.delete("/{member_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_member(member_id: uuid.UUID, user: CurrentUser, db: DbDep) -> Response:
-    db.delete(owned_member(db, user, member_id))  # routines cascade in PostgreSQL
+    try:
+        family.delete_member(db, owned_member(db, user, member_id))
+    except SelfMemberError as exc:
+        raise _conflict(exc) from None
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/{member_id}/condition-suggestions/accept", response_model=FamilyMemberRead)
+def accept_condition_suggestions(
+    member_id: uuid.UUID, body: AcceptSuggestions, user: CurrentUser, db: DbDep
+) -> FamilyMemberRead:
+    """Add the accepted suggested codes to conditions and remove them from the suggestions."""
+    member = owned_member(db, user, member_id)
+    family.accept_suggestions(db, member, body.codes)
+    db.commit()
+    db.refresh(member)
+    return FamilyMemberRead.model_validate(member)
+
+
+@router.get("/{member_id}/climate-profile", response_model=ClimateProfile)
+def read_climate_profile(member_id: uuid.UUID, user: CurrentUser, db: DbDep) -> ClimateProfile:
+    return ClimateProfile.model_validate(climate_profile(owned_member(db, user, member_id)))
 
 
 # ---- routines ----

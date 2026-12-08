@@ -36,7 +36,7 @@ def _names(travellers: list[TravellerInput]) -> str:
 
 def doctor_checkup_reasons(traveller: TravellerInput) -> list[str]:
     reasons = [label for code, label in cfg.DOCTOR_CHECK_CONDITIONS.items() if code in traveller.profile.conditions]
-    if traveller.profile.age >= cfg.DOCTOR_CHECK_MIN_AGE:
+    if traveller.profile.age is not None and traveller.profile.age >= cfg.DOCTOR_CHECK_MIN_AGE:
         reasons.append(f"age {cfg.DOCTOR_CHECK_MIN_AGE}+")
     return reasons
 

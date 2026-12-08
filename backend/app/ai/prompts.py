@@ -6,7 +6,8 @@ advice and sent as a Langfuse tag, so results can be compared per version.
 
 from typing import Final
 
-PROMPT_VERSION: Final = "a3-1.1.0"  # 1.1.0: Advisor quotes measurements, never percentages
+# 1.1.0: Advisor quotes measurements, never percentages. 1.2.0 (Phase 1): Advisor writes dos/donts.
+PROMPT_VERSION: Final = "a3-1.2.0"
 
 # Safety layer 1 (prompt rules). Every agent's system prompt starts with this. The
 # deterministic filter (app/ai/safety.py) and the Safety reviewer still check the output:
@@ -38,15 +39,17 @@ people with the highest levels."""
 ADVISOR_PROMPT: Final = """Role: Advisor.
 Write practical advice using ONLY facts from the given passages and the context.
 - summary: 1-3 sentences for the whole group.
-- for EVERY label: 2-4 short imperative actions, a short "why" (1-2 sentences; if you
-  name a level, use exactly the given level), and the source_ids of the passages you used.
+- for EVERY label: 2-4 short imperative actions, 2-4 "dos" (short things to do, each
+  starting with a verb), 1-3 "donts" (short things to avoid, each starting with "Don't" or
+  "Avoid"), a short "why" (1-2 sentences; if you name a level, use exactly the given
+  level), and the source_ids of the passages you used.
 - Only use source_ids that appear in the passages.
 - To give numbers, quote only values from "measurements" with their units (e.g. "AQI 313",
   "PM2.5 140 µg/m³", "11 °C"). Never write percentages about air quality, heat or cold.
 If revision feedback is given, fix every listed problem."""
 
 SAFETY_REVIEWER_PROMPT: Final = """Role: Safety reviewer.
-Check the draft advice. It is safe only if it: does not diagnose; names no medicine except
+Check the draft advice (summary, actions, dos, donts and why). It is safe only if it: does not diagnose; names no medicine except
 "inhaler"; gives no doses, amounts of medicine or schedules; does not tell anyone to start,
 stop or change a treatment; does not contradict the given levels; states no health facts
 beyond the passages; is calm and practical. Answer safe=true, or safe=false with short problems."""

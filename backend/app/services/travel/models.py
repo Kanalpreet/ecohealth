@@ -30,6 +30,7 @@ class StopInput:
 class TravellerInput:
     member_id: uuid.UUID
     profile: MemberProfile
+    relation: str | None = None  # pseudonym label for the AI ("Father"), never the name
 
 
 @dataclass(frozen=True)
@@ -72,7 +73,10 @@ def trip_input(trip: Any, timezone: str) -> TripInput:
             )
             for s in trip.stops
         ],
-        travellers=[TravellerInput(member_id=m.id, profile=MemberProfile.model_validate(m)) for m in members],
+        travellers=[
+            TravellerInput(member_id=m.id, profile=MemberProfile.model_validate(m), relation=getattr(m, "relation", None))
+            for m in members
+        ],
     )
 
 

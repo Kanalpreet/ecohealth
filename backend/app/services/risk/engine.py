@@ -267,6 +267,8 @@ def assess(
     sources, stale, warnings = _data_sources(snapshot)
     if scored.unknown:
         warnings.append(f"unknown condition code(s) ignored: {', '.join(scored.unknown)}")
+    if profile.age is None:
+        warnings.append("age not set: no age adjustment applied")
     if point.inputs.get("aqi_basis") == "hourly_indicative":
         warnings.append("air quality: fewer than 16 hourly values for a 24-h mean; hourly value used (indicative)")
     return RiskAssessment(
