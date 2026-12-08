@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { ArrowLeft, ArrowRight, ArrowUpFromDot, CalendarDays, Check, ExternalLink, Hospital, Info, ListChecks, MapPin, Pencil, Phone, Plane, Trash2, TriangleAlert, Users } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ArrowUpFromDot, CalendarDays, Check, ExternalLink, Hospital, Info, ListChecks, MapPin, Pencil, Phone, Plane, Route, Thermometer, Trash2, TriangleAlert, Users, Wind } from 'lucide-react'
 import { AdviceCard } from '../../components/advice/AdviceCard'
 import { MapErrorBoundary } from '../../components/map/SafeMap'
 import { Button } from '../../components/ui/Button'
@@ -29,6 +29,57 @@ function Card({ title, icon: Icon, children, className }) {
       </h2>
       <div className="mt-4">{children}</div>
     </section>
+  )
+}
+
+function signed(value, unit, digits = 0) {
+  if (typeof value !== 'number') return 'No data'
+  const n = Math.abs(value).toLocaleString('en-US', { maximumFractionDigits: digits })
+  return `${value > 0 ? '+' : value < 0 ? '−' : '±'}${n}${unit}`
+}
+
+/** One change on a leg ("Altitude +3,194 m"); text first so it never relies on colour. */
+function LegChange({ icon: Icon, label, value }) {
+  return (
+    <li className="inline-flex items-center gap-1.5 rounded-pill bg-surface px-3 py-1 text-xs font-semibold text-ink ring-1 ring-line ring-inset">
+      <Icon aria-hidden="true" size={13} className="text-accent" />
+      {label} <span className="tabular-nums">{value}</span>
+    </li>
+  )
+}
+
+/**
+ * "Journey": one step per leg between stops (plan.legs) with the altitude, temperature and
+ * air-quality change and the precautions for that leg.
+ */
+function Journey({ legs }) {
+  return (
+    <Card title="Journey" icon={Route}>
+      <ol className="flex flex-col gap-4 border-l-2 border-mint pl-4">
+        {legs.map((leg, i) => (
+          <li key={`${leg.from_name}-${leg.to_name}-${i}`} className="relative">
+            <span aria-hidden="true" className="absolute top-1.5 -left-[1.4rem] size-2.5 rounded-full bg-brand ring-2 ring-surface" />
+            <p className="font-semibold text-ink">
+              {leg.from_name} <ArrowRight aria-label="to" size={14} className="inline text-muted" /> {leg.to_name}
+            </p>
+            <ul aria-label="Changes on this leg" className="mt-2 flex flex-wrap gap-2">
+              <LegChange icon={ArrowUpFromDot} label="Altitude" value={signed(leg.altitude_change_m, ' m')} />
+              <LegChange icon={Thermometer} label="Temperature" value={signed(leg.temp_change_c, ' °C', 1)} />
+              <LegChange icon={Wind} label="Air (AQI)" value={signed(leg.aqi_change, '')} />
+            </ul>
+            {leg.precautions?.length > 0 && (
+              <ul className="mt-2 flex flex-col gap-1 text-sm text-ink">
+                {leg.precautions.map((p) => (
+                  <li key={p} className="flex items-start gap-2">
+                    <Check aria-hidden="true" size={15} className="mt-0.5 shrink-0 text-accent" /> {p}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ol>
+    </Card>
   )
 }
 
@@ -191,6 +242,8 @@ export function TripDetailPage() {
                   ))}
                 </div>
               )}
+
+              {p.legs?.length > 0 && <Journey legs={p.legs} />}
 
               <div className="grid gap-6 lg:grid-cols-2">
                 <Card title="Traveller risk" icon={Users}>

@@ -60,7 +60,10 @@ export const memberSchema = z.object({
       .min(0, 'Age must be 0 or more.')
       .max(120, 'Age must be 120 or less.'),
   ),
+  // 'self' for the signed-up person (fixed); otherwise how they are related to the user.
+  relation: z.string().min(1, 'Choose how they are related to you.'),
   conditions: z.array(z.string()).max(10, 'Choose at most 10 conditions.'),
+  health_notes: z.string().trim().max(300, 'Use at most 300 characters.'),
   sensitivity: z.number().min(0.5).max(2),
 })
 

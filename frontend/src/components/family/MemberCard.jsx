@@ -1,8 +1,8 @@
 import { Clock, Pencil } from 'lucide-react'
-import { conditionLabel, formatDays, formatTime, initialOf, nearestSensitivity, sensitivityLabel } from '../../lib/family'
+import { conditionLabel, formatDays, formatTime, initialOf, nearestSensitivity, relationLabel, sensitivityLabel } from '../../lib/family'
 import { Skeleton } from '../ui/Skeleton'
 
-/** One family member: initial avatar, name, age, conditions, routines as pills, Edit. */
+/** One family member: avatar, name, age, "You" badge or relation, conditions, routines, Edit. */
 export function MemberCard({ member, routinesQuery, onEdit }) {
   const routines = routinesQuery?.data || []
   const sensitivity = nearestSensitivity(member.sensitivity)
@@ -13,8 +13,15 @@ export function MemberCard({ member, routinesQuery, onEdit }) {
           {initialOf(member.name)}
         </span>
         <div className="min-w-0 flex-1">
-          <h3 className="truncate text-lg font-bold text-ink">
-            {member.name}, <span className="font-semibold">{member.age}</span>
+          <h3 className="flex flex-wrap items-center gap-2 text-lg font-bold text-ink">
+            <span className="truncate">
+              {member.name}, <span className="font-semibold">{member.age}</span>
+            </span>
+            {member.is_self ? (
+              <span className="rounded-pill bg-brand px-2.5 py-0.5 text-xs font-semibold text-white">You</span>
+            ) : (
+              relationLabel(member.relation) && <span className="rounded-pill bg-subtle px-2.5 py-0.5 text-xs font-semibold text-muted ring-1 ring-line ring-inset">{relationLabel(member.relation)}</span>
+            )}
           </h3>
           <p className="text-sm text-muted">
             {member.conditions.length ? member.conditions.map(conditionLabel).join(' · ') : 'No known conditions'}

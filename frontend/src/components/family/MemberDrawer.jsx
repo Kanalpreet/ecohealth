@@ -5,36 +5,44 @@ import { useToast } from '../../hooks/useToast'
 import { Button } from '../ui/Button'
 import { Drawer } from '../ui/Drawer'
 import { ConfirmDialog } from '../ui/Modal'
+import { ConditionSuggestions } from './ConditionSuggestions'
 import { MemberForm } from './MemberForm'
 import { RoutineEditor } from './RoutineEditor'
 
 /**
  * Side panel (bottom sheet on mobile) to add or edit a member and their routines.
  * `member` null = add mode. After adding, the panel switches to edit mode for the new
- * member so routines can be added straight away.
+ * member so routines can be added straight away. After a save, any condition suggestions
+ * the backend found in "Other health information" are offered (Confirm / Dismiss).
+ * The user's own "self" member can't be removed.
  */
 export function MemberDrawer({ open, member, onClose }) {
   const { toast } = useToast()
   const m = useMemberMutations()
   const [created, setCreated] = useState(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [suggestFor, setSuggestFor] = useState(null) // saved member with condition_suggestions
   const current = member || created
 
   function close() {
     setCreated(null)
     setConfirmDelete(false)
+    setSuggestFor(null)
     onClose()
   }
 
   async function save(body) {
+    let saved
     if (current) {
-      await m.update.mutateAsync({ id: current.id, changes: body })
+      saved = await m.update.mutateAsync({ id: current.id, changes: body })
+      if (created) setCreated(saved)
       toast({ tone: 'success', title: 'Member saved' })
     } else {
-      const newMember = await m.create.mutateAsync(body)
-      setCreated(newMember)
-      toast({ tone: 'success', title: `${newMember.name} added`, description: 'You can add their routines now.' })
+      saved = await m.create.mutateAsync(body)
+      setCreated(saved)
+      toast({ tone: 'success', title: `${saved.name} added`, description: 'You can add their routines now.' })
     }
+    setSuggestFor(saved?.condition_suggestions?.length ? saved : null)
   }
 
   async function remove() {
@@ -52,12 +60,21 @@ export function MemberDrawer({ open, member, onClose }) {
     <Drawer
       open={open}
       onClose={close}
-      title={current ? `Edit ${current.name}` : 'Add family member'}
+      title={current?.is_self ? 'Edit your profile' : current ? `Edit ${current.name}` : 'Add family member'}
       description={current ? 'Update their details and daily routines.' : 'Age and health conditions shape their personal risk.'}
     >
       <div className="flex flex-col gap-8">
+        {suggestFor && (
+          <ConditionSuggestions
+            member={suggestFor}
+            onDone={(updated) => {
+              setSuggestFor(null)
+              if (updated && created) setCreated(updated)
+            }}
+          />
+        )}
         <MemberForm
-          key={current?.id || 'new'}
+          key={current ? `${current.id}-${current.updated_at || ''}` : 'new'} // remount after a save or accepted suggestions
           member={current}
           onSubmit={save}
           submitLabel={current ? 'Save changes' : 'Add member'}
@@ -68,11 +85,13 @@ export function MemberDrawer({ open, member, onClose }) {
             <div className="border-t border-line pt-6">
               <RoutineEditor memberId={current.id} memberName={current.name} />
             </div>
-            <div className="border-t border-line pt-6">
-              <Button variant="secondary" icon={Trash2} onClick={() => setConfirmDelete(true)} className="text-danger">
-                Remove {current.name}
-              </Button>
-            </div>
+            {!current.is_self && (
+              <div className="border-t border-line pt-6">
+                <Button variant="secondary" icon={Trash2} onClick={() => setConfirmDelete(true)} className="text-danger">
+                  Remove {current.name}
+                </Button>
+              </div>
+            )}
           </>
         )}
       </div>

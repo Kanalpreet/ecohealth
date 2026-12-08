@@ -1,6 +1,7 @@
 import { Info, Lightbulb, MapPin, Plus, Users } from 'lucide-react'
 import { AdviceCard } from '../components/advice/AdviceCard'
 import { AirTint } from '../components/dashboard/AirTint'
+import { EmergencyCard } from '../components/dashboard/EmergencyCard'
 import { FamilyRiskCard } from '../components/dashboard/FamilyRiskCard'
 import { RiskStatus } from '../components/dashboard/RiskStatus'
 import { TodayCard } from '../components/dashboard/TodayCard'
@@ -153,6 +154,8 @@ export function DashboardPage() {
       </section>
 
       {cards.length > 0 && <AdviceCard query={advice} members={memberList} refresh={refreshAdvice} />}
+
+      {userHome(user) && <EmergencyCard />}
 
       {family.data?.warnings?.length > 0 && (
         <ul className="text-sm text-muted">

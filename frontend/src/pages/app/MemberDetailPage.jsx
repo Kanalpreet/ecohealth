@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react'
 import { Link, useParams } from 'react-router'
 import { ArrowLeft, ArrowUpFromDot, CalendarCheck, Clock, Database, HeartPulse, Snowflake, Sun, Thermometer, ThermometerSun, TriangleAlert, Wind } from 'lucide-react'
 import { RiskStatus } from '../../components/dashboard/RiskStatus'
+import { ClimateProfileCard } from '../../components/family/ClimateProfileCard'
 import { AirBadge } from '../../components/ui/AirBadge'
 import { Button } from '../../components/ui/Button'
 import { CountUp } from '../../components/ui/CountUp'
@@ -341,6 +342,8 @@ export function MemberDetailPage() {
           </SectionCard>
         </>
       )}
+
+      {member && <ClimateProfileCard memberId={member.id} />}
     </div>
   )
 }

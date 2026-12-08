@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Bell, BellRing, Clock, Database, Download, LogOut, Mail, MapPin, Pencil, Save, Trash2, TriangleAlert, User } from 'lucide-react'
+import { Bell, BellRing, Clock, Database, Download, LogOut, Mail, MapPin, Pencil, Phone, Plus, Save, Trash2, TriangleAlert, User } from 'lucide-react'
 import { LocationPicker } from '../../components/map/LocationPicker'
 import { SafeMap } from '../../components/map/SafeMap'
 import { Alert } from '../../components/ui/Alert'
@@ -354,6 +354,71 @@ function DangerSection() {
 }
 
 /** /settings: profile, home area, alerts (coming soon), data export, delete account, log out. */
+const MAX_CONTACTS = 3
+const PHONE_RE = /^\+?[0-9][0-9 ()-]{5,19}$/
+
+/** Up to 3 emergency contacts (PATCH /me { emergency_contacts }), shown on the dashboard. */
+function EmergencyContactsSection({ user }) {
+  const { toast } = useToast()
+  const updateMe = useUpdateMe()
+  const [rows, setRows] = useState(() => (user.emergency_contacts?.length ? user.emergency_contacts : []).map((c) => ({ ...c })))
+  const [errors, setErrors] = useState({})
+
+  const setRow = (i, patch) => setRows((cur) => cur.map((r, j) => (j === i ? { ...r, ...patch } : r)))
+
+  function validate() {
+    const next = {}
+    rows.forEach((r, i) => {
+      if (!r.name.trim()) next[`name-${i}`] = 'Enter a name.'
+      else if (r.name.trim().length > 100) next[`name-${i}`] = 'Use at most 100 characters.'
+      if (!PHONE_RE.test(r.phone.trim())) next[`phone-${i}`] = 'Enter a phone number, e.g. +91 98765 43210.'
+    })
+    setErrors(next)
+    return Object.keys(next).length === 0
+  }
+
+  async function save(e) {
+    e.preventDefault()
+    if (!validate()) return
+    try {
+      await updateMe.mutateAsync({ emergency_contacts: rows.map((r) => ({ name: r.name.trim(), phone: r.phone.trim() })) })
+      toast({ tone: 'success', title: 'Emergency contacts saved' })
+    } catch (error) {
+      toast({ tone: 'error', title: "Couldn't save emergency contacts", description: error.message })
+    }
+  }
+
+  return (
+    <Section id="emergency" icon={Phone} title="Emergency contacts" description="Up to 3 people to call in an emergency. They are shown on your dashboard.">
+      <form onSubmit={save} noValidate className="flex flex-col gap-4">
+        {rows.length === 0 && <p className="text-sm text-muted">No emergency contacts yet.</p>}
+        {rows.map((r, i) => (
+          <fieldset key={i} className="grid gap-3 rounded-card bg-subtle p-3 ring-1 ring-line ring-inset sm:grid-cols-[1fr_1fr_auto] sm:items-start">
+            <legend className="sr-only">Contact {i + 1}</legend>
+            <Input label="Name" value={r.name} maxLength={100} autoComplete="off" error={errors[`name-${i}`]} onChange={(e) => setRow(i, { name: e.target.value })} />
+            <Input label="Phone" type="tel" inputMode="tel" value={r.phone} autoComplete="off" error={errors[`phone-${i}`]} onChange={(e) => setRow(i, { phone: e.target.value })} />
+            <Button
+              variant="ghost"
+              icon={Trash2}
+              onClick={() => setRows((cur) => cur.filter((_, j) => j !== i))}
+              className="text-danger sm:mt-7"
+              aria-label={`Remove contact ${i + 1}`}
+            />
+          </fieldset>
+        ))}
+        <div className="flex flex-wrap justify-between gap-2">
+          <Button variant="secondary" icon={Plus} onClick={() => setRows((cur) => [...cur, { name: '', phone: '' }])} disabled={rows.length >= MAX_CONTACTS}>
+            Add contact
+          </Button>
+          <Button type="submit" icon={Save} loading={updateMe.isPending}>
+            Save contacts
+          </Button>
+        </div>
+      </form>
+    </Section>
+  )
+}
+
 export function SettingsPage() {
   useDocumentTitle('Settings')
   const { user, logout } = useAuth()
@@ -362,12 +427,13 @@ export function SettingsPage() {
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="text-h1 font-extrabold text-brand-hover">Settings</h1>
-        <p className="mt-1 text-muted">Manage your account, location, alerts and data.</p>
+        <p className="mt-1 text-muted">Manage your account, location, alerts, emergency contacts and data.</p>
       </div>
       <div className="grid gap-6 lg:grid-cols-2">
         <ProfileSection user={user} />
         <HomeAreaSection user={user} />
         <AlertsSection />
+        <EmergencyContactsSection user={user} />
         <DataSection />
       </div>
       <DangerSection />

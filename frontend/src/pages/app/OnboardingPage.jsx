@@ -2,22 +2,25 @@ import { useState } from 'react'
 import { motion } from 'motion/react'
 import { useNavigate } from 'react-router'
 import { ArrowRight, Check, Users } from 'lucide-react'
+import { ConditionSuggestions } from '../../components/family/ConditionSuggestions'
 import { MemberForm } from '../../components/family/MemberForm'
+import { RoutineEditor } from '../../components/family/RoutineEditor'
 import { LocationPicker } from '../../components/map/LocationPicker'
 import { Logo } from '../../components/public/Logo'
 import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
+import { Skeleton } from '../../components/ui/Skeleton'
 import { useAuth } from '../../hooks/useAuth'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useMotionSafe } from '../../hooks/useMotionSafe'
 import { useMemberMutations, useMembers, useUpdateMe } from '../../hooks/useFamily'
 import { useToast } from '../../hooks/useToast'
 import { cn } from '../../lib/cn'
-import { conditionLabel } from '../../lib/family'
+import { conditionLabel, relationLabel } from '../../lib/family'
 import { browserTimezone, roundPoint, userHome } from '../../lib/geo'
 import { PAGE_ENTER } from '../../lib/motion'
 
-const STEPS = ['Account', 'Home area', 'Family']
+const STEPS = ['Account', 'About you', 'Family', 'Home area']
 
 function StepIndicator({ current }) {
   return (
@@ -53,7 +56,8 @@ function StepIndicator({ current }) {
   )
 }
 
-function HomeStep({ onDone }) {
+function HomeStep({ onBack }) {
+  const navigate = useNavigate()
   const { user } = useAuth()
   const updateMe = useUpdateMe()
   const [point, setPoint] = useState(userHome(user))
@@ -66,7 +70,7 @@ function HomeStep({ onDone }) {
     const p = roundPoint(point)
     try {
       await updateMe.mutateAsync({ home_lat: p.lat, home_lon: p.lon, timezone })
-      onDone()
+      navigate('/dashboard', { replace: true })
     } catch (e) {
       setError(e.fieldErrors?.timezone ? `Time zone: ${e.fieldErrors.timezone}` : e.message)
     }
@@ -93,59 +97,11 @@ function HomeStep({ onDone }) {
         timezone={timezone}
         onTimezoneChange={setTimezone}
       />
-      <div className="flex justify-end">
-        <Button icon={ArrowRight} onClick={save} disabled={!point} loading={updateMe.isPending} className="rounded-pill px-8">
-          Continue
-        </Button>
-      </div>
-    </section>
-  )
-}
-
-function FamilyStep() {
-  const navigate = useNavigate()
-  const { toast } = useToast()
-  const members = useMembers()
-  const m = useMemberMutations()
-  const list = members.data || []
-
-  async function add(body) {
-    const member = await m.create.mutateAsync(body)
-    toast({ tone: 'success', title: `${member.name} added` })
-  }
-
-  return (
-    <section aria-labelledby="family-step-title" className="flex flex-col gap-6">
-      <div className="text-center">
-        <h1 id="family-step-title" className="text-h1 font-extrabold text-brand-hover">
-          Who's in your family?
-        </h1>
-        <p className="mx-auto mt-2 max-w-xl text-muted">
-          Add at least one person (you can add yourself). You can add routines and more people later.
-        </p>
-      </div>
-
-      {list.length > 0 && (
-        <ul aria-label="Added so far" className="flex flex-wrap gap-2">
-          {list.map((member) => (
-            <li key={member.id} className="inline-flex items-center gap-2 rounded-pill bg-brand-soft px-3 py-1.5 text-sm font-semibold text-brand-hover">
-              <Users aria-hidden="true" size={14} />
-              {member.name}, {member.age}
-              {member.conditions.length > 0 && <span className="font-normal">· {member.conditions.map(conditionLabel).join(', ')}</span>}
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <div className="rounded-card border border-line bg-surface p-5 sm:p-6">
-        <MemberForm onSubmit={add} submitLabel={list.length ? 'Add another member' : 'Add member'} />
-      </div>
-
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
-        <Button variant="ghost" onClick={() => navigate('/dashboard', { replace: true })}>
-          {list.length ? 'Add more later' : 'Skip for now'}
+        <Button variant="ghost" onClick={onBack}>
+          Back
         </Button>
-        <Button icon={ArrowRight} onClick={() => navigate('/dashboard', { replace: true })} disabled={!list.length} className="rounded-pill px-8">
+        <Button icon={ArrowRight} onClick={save} disabled={!point} loading={updateMe.isPending} className="rounded-pill px-8">
           Go to dashboard
         </Button>
       </div>
@@ -153,7 +109,120 @@ function FamilyStep() {
   )
 }
 
-/** /onboarding: Account (done) -> Home area (PATCH /me) -> Family (optional). */
+function StepTitle({ id, title, text }) {
+  return (
+    <div className="text-center">
+      <h1 id={id} className="text-h1 font-extrabold text-brand-hover">
+        {title}
+      </h1>
+      <p className="mx-auto mt-2 max-w-xl text-muted">{text}</p>
+    </div>
+  )
+}
+
+/** Step 2: the signed-up person's own "self" member (age, conditions, notes, routines). */
+function AboutYouStep({ onDone }) {
+  const { toast } = useToast()
+  const members = useMembers()
+  const m = useMemberMutations()
+  const self = (members.data || []).find((member) => member.is_self)
+  const [suggestFor, setSuggestFor] = useState(null)
+
+  async function save(body) {
+    const saved = await m.update.mutateAsync({ id: self.id, changes: body })
+    toast({ tone: 'success', title: 'Your profile is saved' })
+    setSuggestFor(saved?.condition_suggestions?.length ? saved : null)
+  }
+
+  return (
+    <section aria-labelledby="about-step-title" className="flex flex-col gap-6">
+      <StepTitle
+        id="about-step-title"
+        title="About you"
+        text="Your age and health shape your personal risk. You can add your daily routines too."
+      />
+      {members.isLoading && <Skeleton className="h-72 w-full" />}
+      {!members.isLoading && !self && (
+        <Alert>
+          Your own profile isn't available yet. You can add yourself in the next step and fill this in later on the
+          Family page.
+        </Alert>
+      )}
+      {self && (
+        <>
+          {suggestFor && <ConditionSuggestions member={suggestFor} onDone={() => setSuggestFor(null)} />}
+          <div className="rounded-card border border-line bg-surface p-5 sm:p-6">
+            <MemberForm key={`${self.id}-${self.updated_at || ''}`} member={self} isSelf onSubmit={save} submitLabel="Save my profile" />
+          </div>
+          <div className="rounded-card border border-line bg-surface p-5 sm:p-6">
+            <RoutineEditor memberId={self.id} memberName={self.name} />
+          </div>
+        </>
+      )}
+      <div className="flex justify-end">
+        <Button icon={ArrowRight} onClick={onDone} disabled={Boolean(self) && self.age == null} className="rounded-pill px-8">
+          Continue
+        </Button>
+      </div>
+      {self && self.age == null && <p className="-mt-4 text-right text-sm text-muted">Save your age to continue.</p>}
+    </section>
+  )
+}
+
+/** Step 3: other family members (optional). */
+function FamilyStep({ onDone, onBack }) {
+  const { toast } = useToast()
+  const members = useMembers()
+  const m = useMemberMutations()
+  const others = (members.data || []).filter((member) => !member.is_self)
+  const [suggestFor, setSuggestFor] = useState(null)
+
+  async function add(body) {
+    const member = await m.create.mutateAsync(body)
+    toast({ tone: 'success', title: `${member.name} added` })
+    setSuggestFor(member?.condition_suggestions?.length ? member : null)
+  }
+
+  return (
+    <section aria-labelledby="family-step-title" className="flex flex-col gap-6">
+      <StepTitle
+        id="family-step-title"
+        title="Add family members"
+        text="Add the people you look after. You can add their routines and more people later on the Family page."
+      />
+
+      {others.length > 0 && (
+        <ul aria-label="Added so far" className="flex flex-wrap gap-2">
+          {others.map((member) => (
+            <li key={member.id} className="inline-flex items-center gap-2 rounded-pill bg-brand-soft px-3 py-1.5 text-sm font-semibold text-brand-hover">
+              <Users aria-hidden="true" size={14} />
+              {member.name}, {member.age}
+              {relationLabel(member.relation) && <span className="font-normal">({relationLabel(member.relation)})</span>}
+              {member.conditions.length > 0 && <span className="font-normal">· {member.conditions.map(conditionLabel).join(', ')}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {suggestFor && <ConditionSuggestions member={suggestFor} onDone={() => setSuggestFor(null)} />}
+
+      <div className="rounded-card border border-line bg-surface p-5 sm:p-6">
+        <MemberForm onSubmit={add} submitLabel={others.length ? 'Add another member' : 'Add member'} />
+      </div>
+
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
+        <Button variant="ghost" onClick={onBack}>
+          Back
+        </Button>
+        <Button icon={ArrowRight} onClick={onDone} className="rounded-pill px-8">
+          {others.length ? 'Continue' : 'Skip for now'}
+        </Button>
+      </div>
+    </section>
+  )
+}
+
+/** /onboarding: Account (done) -> About you (self member) -> Family (optional) -> Home area (PATCH /me). */
 export function OnboardingPage() {
   useDocumentTitle('Set up')
   const [step, setStep] = useState(1)
@@ -166,7 +235,9 @@ export function OnboardingPage() {
       <main id="main" className="mx-auto mt-6 max-w-4xl rounded-panel border border-line bg-surface/80 p-5 shadow-card sm:p-10">
         <StepIndicator current={step} />
         <motion.div key={step} className="mt-8" {...enter}>
-          {step === 1 ? <HomeStep onDone={() => setStep(2)} /> : <FamilyStep />}
+          {step === 1 && <AboutYouStep onDone={() => setStep(2)} />}
+          {step === 2 && <FamilyStep onDone={() => setStep(3)} onBack={() => setStep(1)} />}
+          {step === 3 && <HomeStep onBack={() => setStep(2)} />}
         </motion.div>
       </main>
     </div>
