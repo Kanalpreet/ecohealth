@@ -57,3 +57,10 @@ export function timezoneOptions(current) {
   if (current && !zones.includes(current)) zones = [current, ...zones]
   return zones.map((z) => ({ value: z, label: z.replaceAll('_', ' ') }))
 }
+
+/** "Name, District, State" for a place from GET /places/search (skips empty or repeated parts). */
+export function formatPlaceName(place) {
+  if (!place) return ''
+  const parts = [place.name, place.district, place.state].filter(Boolean)
+  return parts.filter((p, i) => parts.indexOf(p) === i).join(', ')
+}
