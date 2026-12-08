@@ -276,18 +276,28 @@ export async function logout() {
 
 /**
  * GET /me -> User: { id, name, email, home_lat, home_lon (2 decimals or null),
- *                    timezone, consent_at, created_at, updated_at }
+ *                    timezone, emergency_contacts: [{ name, phone }] (max 3),
+ *                    consent_at, created_at, updated_at }
  */
 export function getMe() {
   return request('/me')
 }
 
 /**
- * PATCH /me  body (all optional): { name, timezone, home_lat + home_lon (together; both null clears) }
+ * PATCH /me  body (all optional): { name, timezone, home_lat + home_lon (together; both null clears),
+ *   emergency_contacts: [{ name, phone }] (max 3, replaces the list) }
  * -> User. Coordinates are rounded by the backend to 2 decimals (~1 km).
  */
 export function updateMe(changes) {
   return request('/me', { method: 'PATCH', body: changes })
+}
+
+/**
+ * GET /me/emergency -> { hospitals: [{ name, distance_km, lat, lon, phone | null }] (nearest
+ *   first, near home), contacts: [{ name, phone }], note }
+ */
+export function getEmergency() {
+  return request('/me/emergency')
 }
 
 /** DELETE /me -> 204. Deletes the account and ALL its data; clears the refresh cookie. */
@@ -309,15 +319,22 @@ export function exportMe() {
 // ---------------------------------------------------------------------------
 
 /**
- * GET /members -> Member[]:
- *   { id, user_id, name, age (0-120), conditions: string[] (snake_case codes, max 10),
- *     sensitivity (0.5-2.0, default 1.0), created_at, updated_at }
+ * GET /members -> Member[] (the signed-up person's own "self" member first):
+ *   { id, user_id, name, age (0-120), relation: "self"|"father"|"mother"|"spouse"|"son"|
+ *     "daughter"|"brother"|"sister"|"grandfather"|"grandmother"|"other", is_self,
+ *     conditions: string[] (codes from GET /conditions), health_notes (max 300 chars),
+ *     condition_suggestions: [{ code, label, reason }], sensitivity (0.5-2.0),
+ *     created_at, updated_at }
+ * The self member is created at sign-up and can't be deleted (409).
  */
 export function listMembers() {
   return request('/members')
 }
 
-/** POST /members  body: { name, age, conditions?, sensitivity? } -> 201 Member. 409 = limit reached. */
+/**
+ * POST /members  body: { name, age, relation, conditions?, health_notes?, sensitivity? }
+ * -> 201 Member (may include condition_suggestions read from health_notes). 409 = limit reached.
+ */
 export function createMember(body) {
   return request('/members', { method: 'POST', body })
 }
@@ -327,14 +344,41 @@ export function getMember(memberId) {
   return request(`/members/${encodeURIComponent(memberId)}`)
 }
 
-/** PATCH /members/{id}  body (all optional): { name, age, conditions, sensitivity } -> Member. */
+/** PATCH /members/{id}  body (all optional): { name, age, relation, conditions, health_notes, sensitivity } -> Member. */
 export function updateMember(memberId, changes) {
   return request(`/members/${encodeURIComponent(memberId)}`, { method: 'PATCH', body: changes })
 }
 
-/** DELETE /members/{id} -> 204 (also deletes the member's routines). */
+/** DELETE /members/{id} -> 204 (also deletes the member's routines). 409 for the self member. */
 export function deleteMember(memberId) {
   return request(`/members/${encodeURIComponent(memberId)}`, { method: 'DELETE' })
+}
+
+/** POST /members/{id}/condition-suggestions/accept  body: { codes: string[] } -> updated Member. */
+export function acceptConditionSuggestions(memberId, codes) {
+  return request(`/members/${encodeURIComponent(memberId)}/condition-suggestions/accept`, { method: 'POST', body: { codes } })
+}
+
+/**
+ * GET /members/{id}/climate-profile -> { member_id, age_group,
+ *   conditions: [{ code, label, factors: [{ factor, strength: "low"|"medium"|"high", note }] }],
+ *   not_climate_related: string[], disclaimer }
+ */
+export function getClimateProfile(memberId) {
+  return request(`/members/${encodeURIComponent(memberId)}/climate-profile`)
+}
+
+/** GET /conditions -> [{ code, label, climate_factors: string[] }] (the condition picker list). */
+export function listConditions() {
+  return request('/conditions')
+}
+
+/**
+ * GET /places/search?q= (at least 2 characters; India only)
+ * -> [{ name, state, district, country: "IN", lat, lon, elevation_m, kind }]
+ */
+export function searchPlaces(q, { signal } = {}) {
+  return request(`/places/search?${new URLSearchParams({ q })}`, { signal })
 }
 
 // ---------------------------------------------------------------------------
@@ -472,6 +516,8 @@ export function deleteTrip(tripId) {
  *   { trip_id, generated_at, disclaimer,
  *     travellers: [{ member_id, level | null, score | null }],
  *     stops: [{ place, elevation_m | null, altitude_gain_m | null, level | null, key_risks: string[] }],
+ *     legs: [{ from_name, to_name, altitude_change_m, temp_change_c | null, aqi_change | null,
+ *              precautions: string[] }]   (one per journey between stops),
  *     acclimatisation_notes: string[], packing_checklist: string[], warnings: string[],
  *     hospitals: [{ name, distance_km, lat, lon, phone | null }]   (one flat list) }
  * level/score are null when there is nothing to score: show "No data", never "Low".
@@ -520,7 +566,8 @@ export function updateAlertSettings(changes) {
 //
 // Advice: { id | null, status: "ready"|"unavailable", source: "ai"|"template", summary,
 //   members: [{ member_id, relation, level | null, score | null, top_factors: string[],
-//               actions: string[], why, sources: [{ title, publisher, url | null }] }],
+//               actions: string[], dos: string[], donts: string[], why,
+//               sources: [{ title, publisher, url | null }] }],
 //   generated_at, valid_until, disclaimer, notes: string[], (trip advice: trip_id) }
 // ---------------------------------------------------------------------------
 
