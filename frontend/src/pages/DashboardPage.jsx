@@ -1,5 +1,7 @@
 import { Info, Lightbulb, MapPin, Plus, Users } from 'lucide-react'
+import { AdviceCard } from '../components/advice/AdviceCard'
 import { AirTint } from '../components/dashboard/AirTint'
+import { EmergencyCard } from '../components/dashboard/EmergencyCard'
 import { FamilyRiskCard } from '../components/dashboard/FamilyRiskCard'
 import { RiskStatus } from '../components/dashboard/RiskStatus'
 import { TodayCard } from '../components/dashboard/TodayCard'
@@ -8,6 +10,7 @@ import { EmptyState } from '../components/ui/EmptyState'
 import { ErrorState } from '../components/ui/ErrorState'
 import { Skeleton } from '../components/ui/Skeleton'
 import { useAuth } from '../hooks/useAuth'
+import { useAdviceToday, useRefreshAdvice } from '../hooks/useAdvice'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useAllRoutines, useMembers } from '../hooks/useFamily'
 import { useFamilyRisk, useMemberRisk } from '../hooks/useRisk'
@@ -60,6 +63,9 @@ export function DashboardPage() {
   // they are the same for everyone, so the first member's assessment is used.
   const firstId = family.data?.members?.[0]?.member_id
   const env = useMemberRisk(firstId, { enabled: Boolean(firstId) })
+  // AI advice needs a home and at least one member (else 409/404): ask only once risk loaded.
+  const advice = useAdviceToday({ enabled: Boolean(firstId) })
+  const refreshAdvice = useRefreshAdvice()
 
   const timezone = family.data?.timezone || user?.timezone || 'Asia/Kolkata'
   const cards = family.data?.members || []
@@ -146,6 +152,10 @@ export function DashboardPage() {
           </div>
         )}
       </section>
+
+      {cards.length > 0 && <AdviceCard query={advice} members={memberList} refresh={refreshAdvice} />}
+
+      {userHome(user) && <EmergencyCard />}
 
       {family.data?.warnings?.length > 0 && (
         <ul className="text-sm text-muted">

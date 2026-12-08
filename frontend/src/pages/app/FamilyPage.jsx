@@ -17,7 +17,8 @@ export function FamilyPage() {
   useDocumentTitle('Family')
   const reduce = usePrefersReducedMotion()
   const members = useMembers()
-  const list = members.data || []
+  // The user's own "self" member first (the API already sends it first; this keeps it so).
+  const list = [...(members.data || [])].sort((a, b) => Number(Boolean(b.is_self)) - Number(Boolean(a.is_self)))
   const routines = useAllRoutines(list)
   const [panel, setPanel] = useState({ open: false, member: null })
   const atLimit = list.length >= LIMITS.MEMBERS

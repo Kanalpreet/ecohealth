@@ -276,18 +276,28 @@ export async function logout() {
 
 /**
  * GET /me -> User: { id, name, email, home_lat, home_lon (2 decimals or null),
- *                    timezone, consent_at, created_at, updated_at }
+ *                    timezone, emergency_contacts: [{ name, phone }] (max 3),
+ *                    consent_at, created_at, updated_at }
  */
 export function getMe() {
   return request('/me')
 }
 
 /**
- * PATCH /me  body (all optional): { name, timezone, home_lat + home_lon (together; both null clears) }
+ * PATCH /me  body (all optional): { name, timezone, home_lat + home_lon (together; both null clears),
+ *   emergency_contacts: [{ name, phone }] (max 3, replaces the list) }
  * -> User. Coordinates are rounded by the backend to 2 decimals (~1 km).
  */
 export function updateMe(changes) {
   return request('/me', { method: 'PATCH', body: changes })
+}
+
+/**
+ * GET /me/emergency -> { hospitals: [{ name, distance_km, lat, lon, phone | null }] (nearest
+ *   first, near home), contacts: [{ name, phone }], note }
+ */
+export function getEmergency() {
+  return request('/me/emergency')
 }
 
 /** DELETE /me -> 204. Deletes the account and ALL its data; clears the refresh cookie. */
@@ -309,15 +319,22 @@ export function exportMe() {
 // ---------------------------------------------------------------------------
 
 /**
- * GET /members -> Member[]:
- *   { id, user_id, name, age (0-120), conditions: string[] (snake_case codes, max 10),
- *     sensitivity (0.5-2.0, default 1.0), created_at, updated_at }
+ * GET /members -> Member[] (the signed-up person's own "self" member first):
+ *   { id, user_id, name, age (0-120), relation: "self"|"father"|"mother"|"spouse"|"son"|
+ *     "daughter"|"brother"|"sister"|"grandfather"|"grandmother"|"other", is_self,
+ *     conditions: string[] (codes from GET /conditions), health_notes (max 300 chars),
+ *     condition_suggestions: [{ code, label, reason }], sensitivity (0.5-2.0),
+ *     created_at, updated_at }
+ * The self member is created at sign-up and can't be deleted (409).
  */
 export function listMembers() {
   return request('/members')
 }
 
-/** POST /members  body: { name, age, conditions?, sensitivity? } -> 201 Member. 409 = limit reached. */
+/**
+ * POST /members  body: { name, age, relation, conditions?, health_notes?, sensitivity? }
+ * -> 201 Member (may include condition_suggestions read from health_notes). 409 = limit reached.
+ */
 export function createMember(body) {
   return request('/members', { method: 'POST', body })
 }
@@ -327,14 +344,41 @@ export function getMember(memberId) {
   return request(`/members/${encodeURIComponent(memberId)}`)
 }
 
-/** PATCH /members/{id}  body (all optional): { name, age, conditions, sensitivity } -> Member. */
+/** PATCH /members/{id}  body (all optional): { name, age, relation, conditions, health_notes, sensitivity } -> Member. */
 export function updateMember(memberId, changes) {
   return request(`/members/${encodeURIComponent(memberId)}`, { method: 'PATCH', body: changes })
 }
 
-/** DELETE /members/{id} -> 204 (also deletes the member's routines). */
+/** DELETE /members/{id} -> 204 (also deletes the member's routines). 409 for the self member. */
 export function deleteMember(memberId) {
   return request(`/members/${encodeURIComponent(memberId)}`, { method: 'DELETE' })
+}
+
+/** POST /members/{id}/condition-suggestions/accept  body: { codes: string[] } -> updated Member. */
+export function acceptConditionSuggestions(memberId, codes) {
+  return request(`/members/${encodeURIComponent(memberId)}/condition-suggestions/accept`, { method: 'POST', body: { codes } })
+}
+
+/**
+ * GET /members/{id}/climate-profile -> { member_id, age_group,
+ *   conditions: [{ code, label, factors: [{ factor, strength: "low"|"medium"|"high", note }] }],
+ *   not_climate_related: string[], disclaimer }
+ */
+export function getClimateProfile(memberId) {
+  return request(`/members/${encodeURIComponent(memberId)}/climate-profile`)
+}
+
+/** GET /conditions -> [{ code, label, climate_factors: string[] }] (the condition picker list). */
+export function listConditions() {
+  return request('/conditions')
+}
+
+/**
+ * GET /places/search?q= (at least 2 characters; India only)
+ * -> [{ name, state, district, country: "IN", lat, lon, elevation_m, kind }]
+ */
+export function searchPlaces(q, { signal } = {}) {
+  return request(`/places/search?${new URLSearchParams({ q })}`, { signal })
 }
 
 // ---------------------------------------------------------------------------
@@ -429,21 +473,9 @@ export function getFamilyRisk() {
 }
 
 // ---------------------------------------------------------------------------
-// Trips and Alerts (docs/api-contract-trips-alerts.md, DRAFT contract).
-// These endpoints may not exist yet: isNotImplemented(error) tells the UI to switch
-// to Preview mode (sample data from lib/previewData.js). Exact field names below are
-// the frontend's reading of the draft; keep this block and previewData.js in sync.
+// Trips and Alerts (docs/api-contract-trips-alerts.md).
 // Dates are "YYYY-MM-DD"; timestamps are ISO 8601 UTC.
 // ---------------------------------------------------------------------------
-
-/**
- * True when an endpoint is missing on the backend (404 Not Found for an unknown route,
- * or 501 Not Implemented). Only use it on calls that can't 404 for other reasons
- * (list endpoints, /me/alert-settings), never on /trips/{id}.
- */
-export function isNotImplemented(error) {
-  return error instanceof ApiError && (error.status === 404 || error.status === 501)
-}
 
 /**
  * GET /trips -> TripSummary[]:
@@ -480,14 +512,15 @@ export function deleteTrip(tripId) {
 }
 
 /**
- * GET /trips/{id}/plan -> Trip Health Plan:
+ * GET /trips/{id}/plan -> Trip Health Plan (fields the UI uses):
  *   { trip_id, generated_at, disclaimer,
- *     travellers: [{ member_id, level, score }],
- *     stops: [{ place, elevation_m | null, altitude_gain_m | null, level, key_risks: string[] }],
- *     acclimatisation_notes: string[],
- *     packing_checklist: string[],
- *     warnings: string[],
- *     hospitals: [{ name, distance_km, lat, lon, phone | null }] }
+ *     travellers: [{ member_id, level | null, score | null }],
+ *     stops: [{ place, elevation_m | null, altitude_gain_m | null, level | null, key_risks: string[] }],
+ *     legs: [{ from_name, to_name, altitude_change_m, temp_change_c | null, aqi_change | null,
+ *              precautions: string[] }]   (one per journey between stops),
+ *     acclimatisation_notes: string[], packing_checklist: string[], warnings: string[],
+ *     hospitals: [{ name, distance_km, lat, lon, phone | null }]   (one flat list) }
+ * level/score are null when there is nothing to score: show "No data", never "Low".
  */
 export function getTripPlan(tripId) {
   return request(`/trips/${encodeURIComponent(tripId)}/plan`)
@@ -495,8 +528,10 @@ export function getTripPlan(tripId) {
 
 /**
  * GET /alerts?type=air|weather|family|travel&cursor=...
- * -> { items: [{ id, created_at, type, level, title, body, member_ids: string[] }], next_cursor: string | null }
- * Newest first. Omit `type` for all types.
+ * -> { items: [{ id, created_at, type, level, title, body, member_ids: string[],
+ *                trip_id | null, useful: true | false | null }],
+ *      next_cursor: string | null }
+ * Newest first, 20 per page. Omit `type` for all types.
  */
 export function listAlerts({ type, cursor } = {}) {
   const params = new URLSearchParams()
@@ -506,7 +541,7 @@ export function listAlerts({ type, cursor } = {}) {
   return request(`/alerts${qs ? `?${qs}` : ''}`)
 }
 
-/** POST /alerts/{id}/feedback  body: { useful: boolean } -> 204 (or 200). */
+/** POST /alerts/{id}/feedback  body: { useful: boolean } -> the updated alert item. */
 export function sendAlertFeedback(alertId, useful) {
   return request(`/alerts/${encodeURIComponent(alertId)}/feedback`, { method: 'POST', body: { useful } })
 }
@@ -522,4 +557,39 @@ export function getAlertSettings() {
 /** PATCH /me/alert-settings  body: any of the fields above -> the full settings. */
 export function updateAlertSettings(changes) {
   return request('/me/alert-settings', { method: 'PATCH', body: changes })
+}
+
+// ---------------------------------------------------------------------------
+// AI Advice (docs/api-contract-advice.md). Levels/scores come from the risk engine;
+// only the text may be AI-written. AI problems are never errors: the backend falls back
+// to `source: "template"` with a note.
+//
+// Advice: { id | null, status: "ready"|"unavailable", source: "ai"|"template", summary,
+//   members: [{ member_id, relation, level | null, score | null, top_factors: string[],
+//               actions: string[], dos: string[], donts: string[], why,
+//               sources: [{ title, publisher, url | null }] }],
+//   generated_at, valid_until, disclaimer, notes: string[], (trip advice: trip_id) }
+// ---------------------------------------------------------------------------
+
+/**
+ * GET /advice/today -> Advice (generated on the first call of the day: can take 10-20 s).
+ * 409 = no home location; 404 = no family members yet.
+ */
+export function getAdviceToday() {
+  return request('/advice/today')
+}
+
+/** POST /advice/today/refresh -> new Advice. 429 after 3 refreshes in a local day. */
+export function refreshAdviceToday() {
+  return request('/advice/today/refresh', { method: 'POST' })
+}
+
+/** GET /trips/{id}/advice -> Advice + trip_id (one card per traveller). 404 = not your trip. */
+export function getTripAdvice(tripId) {
+  return request(`/trips/${encodeURIComponent(tripId)}/advice`)
+}
+
+/** POST /advice/{id}/feedback  body: { useful: boolean } -> 204. */
+export function sendAdviceFeedback(adviceId, useful) {
+  return request(`/advice/${encodeURIComponent(adviceId)}/feedback`, { method: 'POST', body: { useful } })
 }

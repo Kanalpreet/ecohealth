@@ -1,18 +1,20 @@
 import { lazy, Suspense, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { ArrowLeft, ArrowRight, ArrowUpFromDot, CalendarDays, Check, ExternalLink, Hospital, Info, ListChecks, MapPin, Pencil, Phone, Plane, Trash2, TriangleAlert, Users } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ArrowUpFromDot, CalendarDays, Check, ExternalLink, Hospital, Info, ListChecks, MapPin, Pencil, Phone, Plane, Route, Thermometer, Trash2, TriangleAlert, Users, Wind } from 'lucide-react'
+import { AdviceCard } from '../../components/advice/AdviceCard'
 import { MapErrorBoundary } from '../../components/map/SafeMap'
 import { Button } from '../../components/ui/Button'
 import { ErrorState } from '../../components/ui/ErrorState'
 import { ConfirmDialog } from '../../components/ui/Modal'
-import { PreviewLockedButton, SampleDataTag } from '../../components/ui/Preview'
 import { RiskBadge } from '../../components/ui/RiskBadge'
 import { Skeleton } from '../../components/ui/Skeleton'
+import { Spinner } from '../../components/ui/Spinner'
+import { useTripAdvice } from '../../hooks/useAdvice'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useMembers } from '../../hooks/useFamily'
 import { useNow } from '../../hooks/useRisk'
 import { useToast } from '../../hooks/useToast'
-import { travellerName, useTrip, useTripMutations, useTripPlan, useTrips } from '../../hooks/useTripsAlerts'
+import { travellerName, useTrip, useTripMutations, useTripPlan } from '../../hooks/useTripsAlerts'
 import { timeAgo } from '../../lib/riskFormat'
 import { formatDateRange, formatElevation, loadChecklist, saveChecklist, tripTypeLabel } from '../../lib/trips'
 
@@ -27,6 +29,57 @@ function Card({ title, icon: Icon, children, className }) {
       </h2>
       <div className="mt-4">{children}</div>
     </section>
+  )
+}
+
+function signed(value, unit, digits = 0) {
+  if (typeof value !== 'number') return 'No data'
+  const n = Math.abs(value).toLocaleString('en-US', { maximumFractionDigits: digits })
+  return `${value > 0 ? '+' : value < 0 ? '−' : '±'}${n}${unit}`
+}
+
+/** One change on a leg ("Altitude +3,194 m"); text first so it never relies on colour. */
+function LegChange({ icon: Icon, label, value }) {
+  return (
+    <li className="inline-flex items-center gap-1.5 rounded-pill bg-surface px-3 py-1 text-xs font-semibold text-ink ring-1 ring-line ring-inset">
+      <Icon aria-hidden="true" size={13} className="text-accent" />
+      {label} <span className="tabular-nums">{value}</span>
+    </li>
+  )
+}
+
+/**
+ * "Journey": one step per leg between stops (plan.legs) with the altitude, temperature and
+ * air-quality change and the precautions for that leg.
+ */
+function Journey({ legs }) {
+  return (
+    <Card title="Journey" icon={Route}>
+      <ol className="flex flex-col gap-4 border-l-2 border-mint pl-4">
+        {legs.map((leg, i) => (
+          <li key={`${leg.from_name}-${leg.to_name}-${i}`} className="relative">
+            <span aria-hidden="true" className="absolute top-1.5 -left-[1.4rem] size-2.5 rounded-full bg-brand ring-2 ring-surface" />
+            <p className="font-semibold text-ink">
+              {leg.from_name} <ArrowRight aria-label="to" size={14} className="inline text-muted" /> {leg.to_name}
+            </p>
+            <ul aria-label="Changes on this leg" className="mt-2 flex flex-wrap gap-2">
+              <LegChange icon={ArrowUpFromDot} label="Altitude" value={signed(leg.altitude_change_m, ' m')} />
+              <LegChange icon={Thermometer} label="Temperature" value={signed(leg.temp_change_c, ' °C', 1)} />
+              <LegChange icon={Wind} label="Air (AQI)" value={signed(leg.aqi_change, '')} />
+            </ul>
+            {leg.precautions?.length > 0 && (
+              <ul className="mt-2 flex flex-col gap-1 text-sm text-ink">
+                {leg.precautions.map((p) => (
+                  <li key={p} className="flex items-start gap-2">
+                    <Check aria-hidden="true" size={15} className="mt-0.5 shrink-0 text-accent" /> {p}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ol>
+    </Card>
   )
 }
 
@@ -62,24 +115,23 @@ function Checklist({ tripId, items }) {
   )
 }
 
-/** /trips/:tripId: Trip Health Plan (or Preview sample). */
+/** /trips/:tripId: the trip, its Trip Health Plan (GET /trips/{id}/plan) and trip advice. */
 export function TripDetailPage() {
   const { tripId } = useParams()
   const navigate = useNavigate()
   const { toast } = useToast()
   const now = useNow(60_000)
-  const trips = useTrips()
-  const preview = trips.data?.preview
   const members = useMembers()
-  const trip = useTrip(tripId, { preview })
-  const plan = useTripPlan(tripId, { preview })
+  const trip = useTrip(tripId)
+  const plan = useTripPlan(tripId)
+  const advice = useTripAdvice(tripId)
   const m = useTripMutations()
   const [confirm, setConfirm] = useState(false)
   useDocumentTitle(trip.data?.name || 'Trip')
 
   const t = trip.data
   const p = plan.data
-  const name = (id) => travellerName(id, members.data, preview)
+  const name = (id) => travellerName(id, members.data)
 
   async function remove() {
     try {
@@ -97,22 +149,18 @@ export function TripDetailPage() {
       <Link to="/trips" className="inline-flex min-h-11 items-center gap-1.5 self-start font-semibold text-accent underline-offset-4 hover:underline">
         <ArrowLeft aria-hidden="true" size={16} /> All trips
       </Link>
-      {(trips.isLoading || trip.isLoading) && <Skeleton className="h-40 w-full" />}
-      {(trips.isError || trip.isError) && (
-        <ErrorState title={trip.error?.code === 'not_found' ? 'Trip not found' : "This trip didn't load"} error={trips.error || trip.error} onRetry={() => trip.refetch()} />
+      {trip.isLoading && <Skeleton className="h-40 w-full" />}
+      {trip.isError && (
+        <ErrorState title={trip.error?.status === 404 ? 'Trip not found' : "This trip didn't load"} error={trip.error} onRetry={() => trip.refetch()} />
       )}
-      {trip.isSuccess && !t && <ErrorState title="Trip not found" error={{ message: "This trip doesn't exist." }} />}
 
       {t && (
         <>
           <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
             <div>
-              <div className="flex flex-wrap items-center gap-3">
-                <h1 className="flex items-center gap-3 text-h1 font-extrabold text-brand-hover">
-                  <Plane aria-hidden="true" size={28} className="shrink-0" /> {t.name}
-                </h1>
-                {preview && <SampleDataTag />}
-              </div>
+              <h1 className="flex items-center gap-3 text-h1 font-extrabold text-brand-hover">
+                <Plane aria-hidden="true" size={28} className="shrink-0" /> {t.name}
+              </h1>
               <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-muted">
                 <span className="flex items-center gap-1.5">
                   <CalendarDays aria-hidden="true" size={16} /> {formatDateRange(t.start_date, t.end_date)}
@@ -124,25 +172,12 @@ export function TripDetailPage() {
               </p>
             </div>
             <div className="flex gap-2">
-              {preview ? (
-                <>
-                  <PreviewLockedButton icon={Pencil} reason="Not available in this version">
-                    Edit
-                  </PreviewLockedButton>
-                  <PreviewLockedButton icon={Trash2} reason="Not available in this version">
-                    Delete
-                  </PreviewLockedButton>
-                </>
-              ) : (
-                <>
-                  <Button variant="secondary" icon={Pencil} to={`/trips/${tripId}/edit`}>
-                    Edit
-                  </Button>
-                  <Button variant="secondary" icon={Trash2} onClick={() => setConfirm(true)} className="text-danger">
-                    Delete
-                  </Button>
-                </>
-              )}
+              <Button variant="secondary" icon={Pencil} to={`/trips/${tripId}/edit`}>
+                Edit
+              </Button>
+              <Button variant="secondary" icon={Trash2} onClick={() => setConfirm(true)} className="text-danger">
+                Delete
+              </Button>
             </div>
           </div>
 
@@ -170,9 +205,22 @@ export function TripDetailPage() {
             )}
           </section>
 
-          {plan.isLoading && <Skeleton className="h-48 w-full" />}
+          {plan.isLoading && (
+            <div className="flex flex-col gap-3">
+              <div role="status" className="flex items-start gap-3 rounded-control bg-brand-soft p-4 text-sm text-brand-hover">
+                <Spinner label="Loading the trip health plan" size={18} className="text-brand-hover" />
+                <span>
+                  <span className="font-semibold">Building the trip health plan…</span> Checking weather, air quality and
+                  altitude for every stop can take up to 20 seconds.
+                </span>
+              </div>
+              <Skeleton className="h-48 w-full" />
+            </div>
+          )}
           {plan.isError && <ErrorState title="The trip health plan didn't load" error={plan.error} onRetry={() => plan.refetch()} />}
           {plan.isSuccess && !p && <p className="text-sm text-muted">No health plan is available for this trip yet.</p>}
+
+          <AdviceCard query={advice} members={members.data} title="Trip advice" loadingText="Preparing advice for this trip…" />
 
           {p && (
             <>
@@ -194,6 +242,8 @@ export function TripDetailPage() {
                   ))}
                 </div>
               )}
+
+              {p.legs?.length > 0 && <Journey legs={p.legs} />}
 
               <div className="grid gap-6 lg:grid-cols-2">
                 <Card title="Traveller risk" icon={Users}>
@@ -231,14 +281,26 @@ export function TripDetailPage() {
               </div>
 
               <Card title="Nearest hospitals" icon={Hospital}>
+                {p.hospital_notes?.length > 0 && (
+                  <ul className="mb-3 flex flex-col gap-1 text-sm text-muted">
+                    {p.hospital_notes.map((note) => (
+                      <li key={note} className="flex items-start gap-2">
+                        <Info aria-hidden="true" size={15} className="mt-0.5 shrink-0" /> {note}
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 {p.hospitals.length === 0 ? (
-                  <p className="text-sm text-muted">No hospital information for this trip yet.</p>
+                  !p.hospital_notes?.length && <p className="text-sm text-muted">No hospital information for this trip yet.</p>
                 ) : (
                   <ul className="grid gap-3 md:grid-cols-2">
-                    {p.hospitals.map((h) => (
-                      <li key={h.name} className="flex flex-col gap-2 rounded-card bg-subtle p-4 ring-1 ring-line ring-inset">
+                    {p.hospitals.map((h, i) => (
+                      <li key={`${h.name}-${i}`} className="flex flex-col gap-2 rounded-card bg-subtle p-4 ring-1 ring-line ring-inset">
                         <p className="font-semibold text-ink">{h.name}</p>
-                        <p className="text-sm text-muted">{typeof h.distance_km === 'number' ? `${h.distance_km.toFixed(1)} km away` : 'Distance not available'}</p>
+                        <p className="text-sm text-muted">
+                          {typeof h.distance_km === 'number' ? `${h.distance_km.toFixed(1)} km away` : 'Distance not available'}
+                          {h.place && ` · near ${h.place}`}
+                        </p>
                         {h.phone && (
                           <a href={`tel:${h.phone}`} className="flex items-center gap-1.5 text-sm font-semibold text-accent underline-offset-4 hover:underline">
                             <Phone aria-hidden="true" size={14} /> {h.phone}

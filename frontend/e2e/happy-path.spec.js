@@ -21,14 +21,10 @@ const MEMBER = { name: 'Nani', age: '72' }
 
 /*
  * HTTP errors that are part of normal operation:
- * - 401 from POST /auth/refresh: the session check on page load when nobody is logged in;
- * - 404 from the Trips/Alerts probe endpoints: the backend doesn't have them yet (Preview mode).
+ * - 401 from POST /auth/refresh: the session check on page load when nobody is logged in.
  * Any other 4xx/5xx fails the test.
  */
-const EXPECTED_HTTP_ERRORS = [
-  [401, /^\/api\/auth\/refresh$/],
-  [404, /^\/api\/(trips|alerts|me\/alert-settings)$/],
-]
+const EXPECTED_HTTP_ERRORS = [[401, /^\/api\/auth\/refresh$/]]
 /*
  * Console lines that do not come from our code:
  * - "Failed to load resource": Chrome's own log of the HTTP errors above (checked separately);

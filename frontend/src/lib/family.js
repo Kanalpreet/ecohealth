@@ -17,9 +17,38 @@ export const CONDITIONS = [
   { code: 'pregnancy', label: 'Pregnancy' },
 ]
 
-export function conditionLabel(code) {
-  return CONDITIONS.find((c) => c.code === code)?.label || code.replaceAll('_', ' ')
+// Labels from GET /conditions once loaded (useConditions calls rememberConditions); the
+// small built-in list above is the fallback while it loads or if the endpoint fails.
+const knownLabels = new Map(CONDITIONS.map((c) => [c.code, c.label]))
+
+export function rememberConditions(list = []) {
+  for (const c of list) if (c?.code && c?.label) knownLabels.set(c.code, c.label)
 }
+
+export function conditionLabel(code) {
+  return knownLabels.get(code) || String(code).replaceAll('_', ' ')
+}
+
+/** Member relations (backend codes). self is the signed-up person and is never chosen. */
+export const RELATIONS = [
+  { value: 'father', label: 'Father' },
+  { value: 'mother', label: 'Mother' },
+  { value: 'spouse', label: 'Spouse' },
+  { value: 'son', label: 'Son' },
+  { value: 'daughter', label: 'Daughter' },
+  { value: 'brother', label: 'Brother' },
+  { value: 'sister', label: 'Sister' },
+  { value: 'grandfather', label: 'Grandfather' },
+  { value: 'grandmother', label: 'Grandmother' },
+  { value: 'other', label: 'Other' },
+]
+
+export function relationLabel(relation) {
+  if (relation === 'self') return 'You'
+  return RELATIONS.find((r) => r.value === relation)?.label || null
+}
+
+export const HEALTH_NOTES_MAX = 300
 
 export const SENSITIVITY_STEPS = [
   { value: 0.5, label: 'Much lower', hint: 'Feels effects much later than most (score × 0.5)' },

@@ -8,7 +8,7 @@ import { defineConfig, devices } from '@playwright/test'
  */
 export default defineConfig({
   testDir: './e2e',
-  timeout: 120_000,
+  timeout: 240_000, // real backend: first advice of the day and trip plans take 10-20 s each
   expect: { timeout: 15_000 },
   fullyParallel: false,
   workers: 1,
