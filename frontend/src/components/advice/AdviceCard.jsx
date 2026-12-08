@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { BookOpen, Check, ExternalLink, Info, Lightbulb, RefreshCw, ThumbsDown, ThumbsUp } from 'lucide-react'
+import { BookOpen, Check, ExternalLink, Info, Lightbulb, RefreshCw, ThumbsDown, ThumbsUp, X } from 'lucide-react'
 import { useAdviceFeedback } from '../../hooks/useAdvice'
 import { useToast } from '../../hooks/useToast'
 import { cn } from '../../lib/cn'
@@ -48,7 +48,25 @@ function AdviceFeedback({ adviceId }) {
   )
 }
 
-/** One family member / traveller: name, level, 2-5 actions, why, sources. */
+/** "Do" (green check) or "Don't" (red cross) list; the heading carries the meaning, not only colour. */
+function AdviceList({ title, items, icon: Icon, iconClass }) {
+  if (!items?.length) return null
+  return (
+    <div>
+      <h4 className="text-sm font-bold text-ink">{title}</h4>
+      <ul className="mt-1.5 flex flex-col gap-1.5">
+        {items.map((item) => (
+          <li key={item} className="flex items-start gap-2 text-sm text-ink">
+            <Icon aria-hidden="true" size={16} strokeWidth={2.5} className={cn('mt-0.5 shrink-0', iconClass)} />
+            {item}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/** One family member / traveller: name, level, Do / Don't lists (or plain actions), why, sources. */
 function MemberAdvice({ card, name }) {
   return (
     <li className="flex flex-col gap-3 rounded-card bg-subtle p-4 ring-1 ring-line ring-inset">
@@ -58,14 +76,21 @@ function MemberAdvice({ card, name }) {
       </div>
       {card.top_factors?.length > 0 && <p className="text-xs text-muted">Main factors: {card.top_factors.map(factorLabel).join(', ')}</p>}
 
-      <ul className="flex flex-col gap-2">
-        {card.actions.map((action) => (
-          <li key={action} className="flex items-start gap-2 text-sm text-ink">
-            <Check aria-hidden="true" size={16} className="mt-0.5 shrink-0 text-accent" />
-            {action}
-          </li>
-        ))}
-      </ul>
+      {card.dos?.length || card.donts?.length ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <AdviceList title="Do" items={card.dos} icon={Check} iconClass="text-success" />
+          <AdviceList title="Don't" items={card.donts} icon={X} iconClass="text-danger" />
+        </div>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {(card.actions || []).map((action) => (
+            <li key={action} className="flex items-start gap-2 text-sm text-ink">
+              <Check aria-hidden="true" size={16} className="mt-0.5 shrink-0 text-accent" />
+              {action}
+            </li>
+          ))}
+        </ul>
+      )}
 
       {card.why && (
         <p className="text-sm text-ink">
