@@ -1,8 +1,10 @@
-# Advice API contract (DRAFT)
+# Advice API contract (Implemented, A3)
 
-> **DRAFT.** The shapes below are agreed so the frontend can build the advice UI in
-> Preview now, with mock data. The endpoints are **implemented in A3**. Field names and
-> types are fixed. New optional fields may still be added.
+> **Implemented (A3)**: `backend/app/api/advice.py`, table `advice` (migration `c5e8a1f4b203`).
+> Simplified from the draft: advice is generated **synchronously** (status is `ready` or
+> `unavailable`, never `generating`; no `202`); refresh is limited to **3 per user per local
+> day**; feedback takes only `{"useful": bool}`. Advice is cached per user per local day
+> (trip advice: per trip per day) and included in `GET /me/export`; `DELETE /me` removes it.
 
 Backend models: `backend/app/ai/schemas.py` (`FamilyAdvice`, `TripAdvice`,
 `MemberAdviceCard`, `SourceRef`). Background: [ai.md](ai.md).
@@ -25,8 +27,8 @@ Backend models: `backend/app/ai/schemas.py` (`FamilyAdvice`, `TripAdvice`,
 
 | Field | Type | Notes |
 |---|---|---|
-| `id` | uuid \| null | Id of the stored advice (needed for feedback). `null` while `generating` |
-| `status` | `"ready"` \| `"generating"` \| `"unavailable"` | See below |
+| `id` | uuid \| null | Id of the stored advice (needed for feedback). `null` when `unavailable` (not stored) |
+| `status` | `"ready"` \| `"unavailable"` | See below (`"generating"` is reserved, not used yet) |
 | `source` | `"ai"` \| `"template"` | Who wrote the text |
 | `summary` | string | 1-3 sentences for the whole family / trip |
 | `members` | MemberAdviceCard[] | One per member (trip: per traveller); `[]` when `unavailable` |
@@ -41,8 +43,6 @@ Backend models: `backend/app/ai/schemas.py` (`FamilyAdvice`, `TripAdvice`,
 
 `status`:
 - `ready`: show the advice.
-- `generating`: AI advice is being written. `members` may hold the template advice to
-  show meanwhile. Poll again after `retry_after_seconds` (top-level field, default 5).
 - `unavailable`: no levels exist, for example environmental data is down. Show `summary`
   and `notes`.
 
@@ -63,7 +63,8 @@ Backend models: `backend/app/ai/schemas.py` (`FamilyAdvice`, `TripAdvice`,
 
 Daily family advice for the signed-in user (Home Mode).
 
-- `200`: an advice object (`status` may be `ready` or `generating`).
+- `200`: an advice object (`status` is `ready`, or `unavailable` when environmental data is down).
+  Today's stored advice is returned if it exists; otherwise it is generated now and stored.
 - `409`: home location not set (same message as `/family/risk`).
 - `404`: the user has no family members yet. The detail says to add one.
 
@@ -95,8 +96,8 @@ Daily family advice for the signed-in user (Home Mode).
   "generated_at": "2026-11-29T06:00:00Z",
   "valid_until": "2026-11-29T09:00:00Z",
   "disclaimer": "EcoHealth is a risk-awareness tool, not medical advice and not a diagnosis. ...",
-  "prompt_version": "a3-1.0.0",
-  "engine_version": "1.1.1",
+  "prompt_version": "a3-1.1.0",
+  "engine_version": "1.2.0",
   "template_version": "1.0.0",
   "notes": []
 }
@@ -118,34 +119,26 @@ Template advice (AI off, over its limit or failing) has the same shape:
   "valid_until": "2026-11-29T09:00:00Z",
   "disclaimer": "EcoHealth is a risk-awareness tool, not medical advice and not a diagnosis. ...",
   "prompt_version": null,
-  "engine_version": "1.1.1",
+  "engine_version": "1.2.0",
   "template_version": "1.0.0",
   "notes": ["Showing standard advice based on the risk engine (AI-written advice is not available right now)."]
 }
 ```
 
-Generating (template shown meanwhile):
-
-```json
-{"id": null, "status": "generating", "source": "template", "retry_after_seconds": 5, "summary": "...", "members": ["..."], "...": "..."}
-```
-
 ## POST /advice/today/refresh
 
-Generates new daily advice now, ignoring the stored advice. Empty body.
+Generates new daily advice now, replacing today's stored advice. Empty body.
 
-- `202`: `{"status": "generating", "retry_after_seconds": 5}`. Then poll `GET /advice/today`.
-- `200`: the new advice object, when generation finished within the request.
-- `429`: refresh rate limit, with a `Retry-After` header in seconds:
+- `200`: the new advice object.
+- `429`: more than 3 refreshes today, with a `Retry-After` header (seconds until local midnight):
 
 ```json
-{"detail": "Advice was refreshed recently. Try again in 10 minutes.", "retry_after_seconds": 600}
+{"detail": "Advice can be refreshed 3 times per day. Try again tomorrow."}
 ```
 
-Planned limit: 1 refresh per 10 minutes per user. It also counts toward the daily AI run
-limit. When the **daily AI limit** is reached, refresh still returns `200` with
-template advice and the note "Daily AI advice limit reached; showing standard advice."
-It is not a 429.
+A refresh also counts toward the daily AI run limit. When the **daily AI limit** is
+reached, refresh still returns `200` with template advice and the note "Daily AI advice
+limit reached; showing standard advice." It is not a 429.
 
 ## GET /trips/{id}/advice
 
@@ -187,7 +180,7 @@ Advice for one trip, built on the Trip Health Plan (`GET /trips/{id}/plan`, see
   "valid_until": "2026-11-29T09:00:00Z",
   "disclaimer": "EcoHealth is a risk-awareness tool, not medical advice and not a diagnosis. ...",
   "prompt_version": null,
-  "engine_version": "1.1.1",
+  "engine_version": "1.2.0",
   "plan_version": "1.0.0",
   "template_version": "1.0.0",
   "notes": ["Showing standard advice based on the risk engine (AI-written advice is not available right now)."]
@@ -199,13 +192,11 @@ Advice for one trip, built on the Trip Health Plan (`GET /trips/{id}/plan`, see
 Body:
 
 ```json
-{"useful": false, "reason": "Too generic"}
+{"useful": false}
 ```
 
 - `useful`: bool, required.
-- `reason`: string, optional, at most 500 characters. It is stored as written and
-  never sent to an LLM.
-- `204`: saved. Sending again replaces the earlier feedback.
+- `204`: saved. Sending again replaces the earlier feedback (a refresh clears it).
 - `404`: advice not found or not yours.
 - `422`: invalid body.
 
@@ -217,7 +208,7 @@ Body:
 | Advice or trip of another user | `404` |
 | No home location (`/advice/today`) | `409` |
 | No family members (`/advice/today`) | `404` with a detail message |
-| Refresh too often | `429` + `Retry-After` |
+| More than 3 refreshes in a day | `429` + `Retry-After` |
 | Daily AI limit reached, AI disabled, all LLM providers down | `200`, `source: "template"`, note in `notes` |
 | Environmental data down | `200`, `status: "unavailable"`, `members: []`, notes explain |
 | Invalid feedback body | `422` |

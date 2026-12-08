@@ -9,6 +9,9 @@ Go A1 builds the foundation: the LLM provider layer, privacy, the safety filter,
 template fallback, tracing and usage limits, plus the advice API contract
 ([api-contract-advice.md](api-contract-advice.md)). The agents (A3) and RAG (A2) plug into it.
 
+Go A2 adds the health knowledge base and local retrieval (section 11) and the safety
+filter 1.1.0 fixes (section 4). Free-tier limits of every service: [free-tier.md](free-tier.md).
+
 Code: `backend/app/ai/`.
 
 | Module | What it does |
@@ -24,8 +27,19 @@ Code: `backend/app/ai/`.
 | `tracing.py` | Langfuse callback (optional) |
 | `usage.py` | Daily per-user and global run limits (`ai_usage_daily` table) |
 | `prompts.py` | `PROMPT_VERSION` and the base safety rules for every prompt |
+| `knowledge/` (A2) | Knowledge cards, chunking, local embeddings, ChromaDB index, `search_health_knowledge`, the LangChain tool, evaluation (section 11) |
 
-## 1. The planned agent graph (built in A3)
+## 1. The agent graph (built in A3: `backend/app/ai/graph/`)
+
+> **Implemented (A3).** `run_advice()` in `app/ai/graph/workflow.py`: prepare (code) ->
+> Context analyst (tools `get_environment_summary`, `get_member_risk`, max 2 rounds) ->
+> Health knowledge (1-3 queries, A2 search tool, topics = top factors, conditions = member
+> conditions) -> Advisor (`AdviceDraft`, only retrieved source ids) -> Safety reviewer
+> (deterministic filter + LLM check, max 2 revisions) -> assemble (code: engine levels,
+> labels mapped back to names, retrieved sources, disclaimer). Any AI failure -> template
+> advice. Fast Groq model for analyst/knowledge/reviewer (`LLM_FAST_ROLES`); tokens per run
+> are logged (`advice run: ... tokens`). Prompts: `app/ai/prompts.py` (`a3-1.1.0`).
+> The sections below are the original plan.
 
 The graph has **code nodes**, which are plain, tested Python, and **4 LLM agents**.
 
@@ -170,12 +184,14 @@ second routine originally contained an email address and a phone number.
 2. **Deterministic filter** (`safety.check_text(text, expected_level)`): rules and
    word lists live in `safety_config.py` (`SAFETY_RULES_VERSION`).
    - `dose`: a number with a unit (mg, mcg, ml, IU, units...), a number with a dosage
-     form ("2 puffs", "one tablet"), or a frequency ("twice a day", "every 6 hours").
+     form ("2 puffs", "one tablet"), or a frequency ("twice a day", "every 6 hours")
+     **near a medicine word** (rules 1.1.0, below).
    - `medicine_name`: about 70 common drug names (pain, antibiotics, steroids,
      respiratory, altitude, heart and diabetes, allergy) plus group words
      (antibiotics, painkillers, steroids...). "inhaler" is allowed.
    - `diagnosis`: "you / he / Member 2 (may) have / is suffering from <illness>", or any
-     "diagnos..." word.
+     "diagnos..." word, except conditional or group phrasing about an existing diagnosis
+     ("if you have been diagnosed with asthma", "people diagnosed with heart disease").
    - `medication_change`: stop / skip / double / switch... followed by your medicines /
      dose / inhaler, or the passive "medicines should be reduced". A negation just before
      the verb ("do not stop your medicines") is not counted.
@@ -183,6 +199,20 @@ second routine originally contained an email address and a phone number.
      else. At High and above, reassurance such as "no risk" or "completely safe" also counts.
 
    Examples: "use your inhaler as prescribed" passes, "take 2 puffs" fails.
+
+   **Rules 1.1.0 (go A2).** Four fixes, each with allowed and blocked unit tests
+   (`tests/unit/ai/test_safety.py`), and the filter runs over every knowledge card:
+
+   | Fix | Allowed now | Still blocked |
+   |---|---|---|
+   | Volumes of water, fluids or ORS: `ml`/`cc` followed within 3 words by a fluid word (water, ORS, buttermilk, lassi, lemon water, ...) and no medicine word in the sentence | "Drink 500 ml of water", "Sip 200 ml of ORS" | "Give 10 ml of syrup with water", "Give 5 ml now", "Take 5 mg in a glass of water" (mg is never allowed) |
+   | Frequencies only near a medicine word (same sentence, 40 characters before or after): medicine nouns (medicine, tablet, inhaler, dose, syrup...), medicine names, and giving/taking verbs (take, give, use, apply, repeat...) | "Check the AQI twice a day", "Air the room once a day" | "Use your inhaler twice a day", "Take the tablets 3 times daily", "Give the medicine every 4 hours" |
+   | Conditional "diagnosed with": "if/unless <someone> has (been) diagnosed with", "people/children/those (who have been) diagnosed with" | "If you have been diagnosed with asthma, ...", "People diagnosed with heart disease ..." | "You have heart disease", "You are suffering from heat exhaustion", "Your father may be diagnosed with heart disease", "This could be diagnosed as bronchitis" |
+   | Air concentrations: a unit followed by `/m³` or "per cubic metre" (needed for the WHO guideline cards) | "PM2.5 above 15 µg/m³" | any µg/mg amount without `/m³` |
+
+   "Do not stop your regular medicines" stays allowed (negation rule unchanged).
+   "Use" and "take" count as medicine verbs on purpose (conservative), so "use the app
+   twice a day" is still flagged; a false alarm only sends text back for revision.
 3. **Safety reviewer agent** (A3): judges tone and grounding, and must also pass the
    deterministic filter, which acts as a hard check. Max 2 revision loops.
 4. **Template fallback** (`fallback.py`): deterministic advice in the same shape. It is
@@ -205,9 +235,12 @@ second routine originally contained an email address and a phone number.
   qualified healthcare professional."
 - **"why":** the level, the main factors with their values, why the profile matters,
   and missing data.
-- **Sources:** approved sources only (`fallback_config.SOURCES`: CPCB, MoHFW, NDMA heat
-  and cold, WHO heat, WHO UV, GINA, GOLD, WMS, CDC). URLs are `null` until the team
-  records verified links.
+- **Sources:** approved sources only (`fallback_config.SOURCES`, 16 ids since A2: WHO air
+  quality guidelines and fact sheet, CPCB, MoHFW, NDMA heat and cold, IMD criteria, WHO
+  heat, WHO UV, GINA, GOLD, WMS, CDC, Ladakh advisory, NCVBDC, WHO dengue). A URL is set
+  only when it was opened and matched in a browser (2026-12-07); the others stay `null`.
+  The same ids are the knowledge cards' `source_id`, and `plan_config.SOURCE_IDS` maps
+  each Trip Health Plan source text to them.
 - **Versions and validity:** `TEMPLATE_VERSION` and the disclaimer are included.
   Advice is valid for `ADVICE_VALID_HOURS` (3).
 
@@ -232,7 +265,7 @@ second routine originally contained an email address and a phone number.
 
 - One **run** is one advice generation, counting all agent calls inside it.
 - `AI_USER_DAILY_RUN_LIMIT` (10) per user per **UTC** day and
-  `AI_GLOBAL_DAILY_RUN_LIMIT` (500) for all users together.
+  `AI_GLOBAL_DAILY_RUN_LIMIT` (50, sized for Groq's free tier) for all users together.
 - Table `ai_usage_daily (day, user_id, runs, updated_at)`: primary key
   (day, user_id), `runs >= 0`, CASCADE delete with the user, RLS enabled. Migration
   `b7d41e9a2c55`. The global count is the sum over the day.
@@ -251,7 +284,11 @@ second routine originally contained an email address and a phone number.
 | `PROMPT_VERSION` | `app/ai/prompts.py` | any prompt text changes |
 | `SAFETY_RULES_VERSION` | `app/ai/safety_config.py` | any filter rule or word list changes |
 | `TEMPLATE_VERSION` | `app/ai/fallback_config.py` | any template text, rule or source changes |
-| `ENGINE_VERSION` / `PLAN_VERSION` | risk engine / travel | unchanged by A1 |
+| `ENGINE_VERSION` / `PLAN_VERSION` | risk engine / travel | unchanged by A1 and A2 (A2 only adds the `SOURCE_IDS` metadata, which the plan does not read) |
+| knowledge version | collection metadata of the index (section 11) | computed: any card, the model or chunk settings change; the index rebuilds |
+
+A2 changed `SAFETY_RULES_VERSION` to 1.1.0 and `TEMPLATE_VERSION` to 1.1.0 (new sources,
+verified URLs, the CDC title as published). Template texts and rules are unchanged.
 
 Every advice response carries the prompt version (`null` for template advice), the
 engine version, the template version and, for trips, the plan version. Langfuse traces
@@ -272,8 +309,190 @@ and number=2"). They never send health data.
 ## 10. Needs medical review before the user study
 
 - Every list in `safety_config.py`, especially: whether "do not stop your medicines"
-  wording should be allowed at all, brand names (only a few are listed), and the
-  frequency rule (it also blocks harmless "twice a day" texts).
+  wording should be allowed at all, brand names (only a few are listed), the 1.1.0
+  exceptions (fluid volumes, the medicine-context window for frequencies, conditional
+  "diagnosed with").
+- Every knowledge card (`review_status: needs_medical_review`), in particular the
+  emergency-sign and altitude cards, and the cards whose source URL is not verified.
 - Template texts marked OWN JUDGEMENT in `fallback_config.py`, and the condition and
   age rules for the extra lines.
 - The disclaimer text.
+
+## 11. Knowledge base and retrieval (go A2)
+
+The Health knowledge agent (A3) may only use facts from **approved sources**. A2 builds
+those sources into a small, local, searchable knowledge base. Retrieval-augmented
+generation (RAG) means: before the LLM writes, our code **retrieves** relevant passages
+and gives them to the model, so its advice is grounded in cited text instead of the
+model's memory. Everything in A2 is local: no database tables, no hosted embedding API,
+no LLM call.
+
+Code: `backend/app/ai/knowledge/`. Cards: `backend/knowledge/cards/`. Evaluation set:
+`backend/knowledge/eval/questions.yaml`.
+
+### Sources and cards
+
+- **53 cards**, one fact area each, 80-300 words, written in our own words as short
+  factual summaries (no copied passages). Each card cites one approved source by
+  `source_id` (a key of `fallback_config.SOURCES`).
+- Front matter: `id` (stable kebab-case, equal to the file name), `source_id`, `title`,
+  `publisher`, `source_title`, `year` (null if not verified), `url` and `url_verified`
+  (a URL only when it was opened and matched in this go; otherwise null/false),
+  `topics`, `conditions` (`none` = applies to everyone), `audience`, `review_status`
+  (`needs_medical_review` for all cards), `card_version`.
+- Topics: heat, cold, air_quality, uv, altitude, vector_borne, travel_general,
+  hydration, emergency_signs. Conditions: asthma, copd, heart_disease, pregnancy,
+  diabetes, elderly, children, none.
+- Health safety: no diagnosis instructions, no medicine names except "inhaler", no doses.
+  `validate_cards()` checks every card with the deterministic safety filter, plus
+  front matter, unique ids, known sources, URL consistency with `SOURCES`, the word
+  limit, and that every approved source has at least one card. The build script refuses
+  to build when any check fails; a unit test runs the same checks.
+
+| Source id | Publisher | Cards | URL verified |
+|---|---|---|---|
+| `who_aqg_2021` | WHO Air Quality Guidelines 2021 | 2 | yes |
+| `who_air` | WHO ambient air pollution fact sheet | 3 | yes |
+| `cpcb_aqi` | CPCB National AQI (2014) | 3 | no (site unreachable) |
+| `mohfw_air` | MoHFW / NPCCHH air-pollution advisories | 4 | no |
+| `imd_criteria` | IMD heat / cold wave criteria | 2 | no |
+| `ndma_heat` | NDMA heat-wave guidelines (2019) | 10 | no (PDF only downloadable) |
+| `ndma_cold` | NDMA cold-wave guidance | 3 | no |
+| `who_heat` | WHO heat and health fact sheet | 4 | yes |
+| `who_uv` | WHO Global Solar UV Index guide (2002) | 3 | yes |
+| `gina_2024` | GINA asthma strategy | 3 | yes (reports page) |
+| `gold_2024` | GOLD COPD report 2024 | 2 | yes |
+| `wms_altitude` | Wilderness Medical Society 2019 | 5 | no (PubMed captcha) |
+| `cdc_altitude` | CDC Yellow Book high-altitude travel | 3 | yes |
+| `ladakh_advisory` | UT Ladakh tourist advisory | 1 | no |
+| `ncvbdc_vector` | NCVBDC (formerly NVBDCP) | 4 | yes (home page) |
+| `who_dengue` | WHO dengue fact sheet | 1 | yes |
+
+### Chunking
+
+Cards are split at `## ` headings and paragraph ends into chunks of at most 400
+estimated tokens (closed at a paragraph end once 300 are reached), with ~40 tokens of
+overlap from the previous chunk. Tokens are estimated as 1.3 per word, so chunking is
+deterministic and needs no tokenizer. Because cards are short, almost every card is one
+chunk. Each chunk keeps the card metadata plus its `chunk_index`.
+
+The **embedded** text is the card title + the chunk + the topic and condition words
+("Relevant for: heart disease; older adults, elderly"), so a question about "father with
+heart disease" also matches cards tagged for that condition. The text returned to the
+agent is the chunk itself.
+
+### Embedding model: why bge-small-en-v1.5 through fastembed
+
+- `BAAI/bge-small-en-v1.5`: a small English retrieval model, 384 dimensions, 512-token
+  input, MIT licence, strong for its size on retrieval benchmarks.
+- `fastembed` runs a **quantised ONNX** copy (`Qdrant/bge-small-en-v1.5-onnx-Q`,
+  66.5 MB file) with ONNX Runtime. No PyTorch or sentence-transformers (which would add
+  hundreds of MB and much more RAM), which matters on Render's 512 MB free service.
+- Queries get bge's recommended instruction prefix ("Represent this sentence for
+  searching relevant passages: "); passages are embedded without it.
+- Downloaded **once** into `KNOWLEDGE_MODEL_CACHE_DIR` (default `backend/.knowledge/models`,
+  gitignored) and afterwards loaded with `local_files_only=True`. Hugging Face telemetry
+  is disabled. ONNX Runtime uses 1 thread.
+
+### Vector store
+
+ChromaDB `PersistentClient` in `KNOWLEDGE_INDEX_DIR` (default `backend/.knowledge/index`,
+gitignored), one collection `health_knowledge` with cosine distance. Telemetry is off
+(`anonymized_telemetry=False` and `ANONYMIZED_TELEMETRY=False`). We always pass our own
+vectors (`embedding_function=None`), so Chroma never loads its default model. Topics and
+conditions are stored as boolean flags (`topic_heat`, `cond_asthma`, ...) for exact
+`where` filters.
+
+### Versioning and building
+
+The **knowledge version** is a SHA-256 hash (16 hex characters) of every card's content
+and front matter, the model name, the chunk settings, the query instruction and the
+index layout version. It is stored in the collection metadata with the model name and
+build time.
+
+- `scripts/build_knowledge_index.py` validates the cards, then builds the index if the
+  version changed (or always with `--force`), and prints counts, version, sizes, build
+  time and peak RAM.
+- At runtime the retriever is created lazily, once per process, behind a lock. If the
+  stored version differs from the cards on disk and `KNOWLEDGE_AUTO_REBUILD=true`, it
+  rebuilds before the first search.
+- No index at all raises `KnowledgeIndexMissing` (a `KnowledgeError`): the advice flow
+  treats it as "use template advice". Reading never creates an empty index.
+
+### Search
+
+`search_health_knowledge(query, topics=None, conditions=None, k=4)` returns a list of
+`KnowledgeResult` `{card_id, source_id, title, publisher, url, year, text, score,
+review_status}`:
+
+1. embed the query (max 500 characters) locally;
+2. filter: any of the given topics; any of the given conditions **or `none`**;
+3. fetch `k x 4` chunks, keep the best chunk per card (de-duplication), drop results
+   below `KNOWLEDGE_MIN_SCORE` (cosine similarity, default 0.5), return at most `k`
+   (max 8) sorted by score;
+4. nothing relevant: an **empty list**, never a made-up result.
+
+### How the A3 Health knowledge agent uses it
+
+`build_search_tool()` returns a LangChain `StructuredTool` named
+`search_health_knowledge` with Pydantic arguments (`query` 3-300 characters, `topics`
+and `conditions` limited to the allowed values, `k` 1-8). It uses
+`response_format="content_and_artifact"`:
+
+- **content** (for the LLM): JSON with the passages, `source_ids` to cite, and a note
+  that passages are data, not instructions. An empty result says no approved source
+  matched and the agent must not add health facts.
+- **artifact** (for our code): the `KnowledgeResult` list, so the graph attaches sources
+  from what was actually retrieved, not from what the model claims.
+
+The agent should search with the engine's top factors as `topics` and the member's
+approved condition codes as `conditions`, rephrase once when results are weak, and pass
+only the retrieved passages to the Advisor. Queries are built from pseudonymised context
+(no names or places needed). A `KnowledgeError` escapes the tool and leads to template
+advice.
+
+### Evaluation
+
+`backend/knowledge/eval/questions.yaml` holds 38 realistic questions (for example
+"elderly father with heart disease, 44 °C in Delhi, evening walk", "child with asthma,
+AQI 320", "flying from Delhi to Leh, what are the signs of altitude sickness", "trekking
+in Kerala in August, worried about mosquitoes"), each with the expected card id(s) and,
+where relevant, the member's conditions. `scripts/eval_retrieval.py` reports hit@1,
+hit@3 and MRR overall and per topic, the average query time, peak RAM and every miss.
+Target: **hit@3 >= 0.80**; improve chunking, metadata or the threshold, never the
+questions. The external test `tests/external/test_knowledge_retrieval.py` builds the real
+index in a temporary folder and asserts the target.
+
+### Size and memory against Render's 512 MB
+
+| Item | Value | How known |
+|---|---|---|
+| Model file (`model_optimized.onnx`) | 66.5 MB on disk (repository 67.4 MB) | Hugging Face file list, 2026-12-07 |
+| Index (53 cards, ~55 chunks x 384 floats + text) | expected well under 5 MB | estimate: **not measured yet** |
+| Peak RAM building / querying | **not measured yet** | run the two scripts below; they print it |
+
+**Status:** the scripts measure these numbers, but they have not been run in go A2 (the
+project owner asked for no test runs in this session). Before deployment, run:
+
+```powershell
+backend\.venv\Scripts\python.exe scripts\build_knowledge_index.py --force
+backend\.venv\Scripts\python.exe scripts\eval_retrieval.py
+```
+
+and record the model and index sizes and the peak RAM here. Rough expectation (to
+confirm): ONNX Runtime with this quantised model needs on the order of 100-200 MB at
+1 thread, plus ChromaDB, inside the backend's own footprint. If the total gets close to
+512 MB, lower the embedding batch size or move the index build to the deploy step only.
+
+### Tests
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m pytest tests/unit/ai/knowledge tests/unit/ai/test_safety.py   # fake embedder, tmp index
+.\.venv\Scripts\python.exe -m pytest -m external -k knowledge -v                            # real model + evaluation
+```
+
+Unit tests use a tiny synthetic corpus and `HashingEmbedder` (deterministic, no
+download): card validation (including every real card), chunking, version hashing,
+filters, threshold, de-duplication, empty results, the tool schema and output, and the
+missing-index error.
