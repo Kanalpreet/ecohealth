@@ -10,7 +10,15 @@ Change ENGINE_VERSION whenever any value or formula changes.
 from typing import Final, Literal
 
 # 1.1.0: altitude is a trip-level risk, excluded from hourly scores / safe windows / routines.
-ENGINE_VERSION: Final = "1.1.0"
+# 1.1.1: contributions computed from the reported (rounded) sub-scores; exactly 100 % or all 0.
+# 1.2.0: travel context, altitude applied: cold sub-score capped (COLD_SUBSCORE_CAP_WITH_ALTITUDE).
+ENGINE_VERSION: Final = "1.2.0"
+
+# Reporting precision (design choice). Contributions are shares of the REPORTED sub-scores,
+# so a factor shown as sub_score 0 never carries a share.
+SUBSCORE_DECIMALS: Final = 4
+CONTRIBUTION_DECIMALS: Final = 2
+CONTRIBUTION_EPSILON: Final = 1e-9  # weighted total at or below this = no factor of concern
 
 Breakpoints = tuple[tuple[float, float], ...]  # (input value, output value), ascending inputs
 
@@ -97,6 +105,12 @@ UV_SUBSCORE_BREAKPOINTS: Final[Breakpoints] = ((3.0, 0.20), (6.0, 0.50), (8.0, 0
 # ~2,500 m; very high 3,500-5,500 m; extreme > 5,500 m.
 # ---------------------------------------------------------------------------
 ALTITUDE_SUBSCORE_BREAKPOINTS: Final[Breakpoints] = ((2500.0, 0.0), (3500.0, 0.60), (5500.0, 1.0))
+
+# Cold nights are part of every high-altitude stay, so cold and altitude overlap. In travel
+# context, when altitude risk applies (sub-score > 0), the cold sub-score is capped at the
+# IMD cold-wave level (4 °C -> 0.40) so it does not stack fully on top of altitude.
+# Design choice (v1.2.0 calibration: Leh/Pangong put every traveller at Dangerous).
+COLD_SUBSCORE_CAP_WITH_ALTITUDE: Final = 0.40
 
 # ---------------------------------------------------------------------------
 # Personalisation: score = 100 * min(1, k * a * sum(w_f * s_f)).

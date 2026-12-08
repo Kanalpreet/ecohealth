@@ -1,4 +1,4 @@
-# Climate Health Risk Engine (v1.1.0)
+# Climate Health Risk Engine (v1.2.0)
 
 Code: `backend/app/services/risk/` (all numbers in `risk_config.py`).
 Deterministic Python only: **no LLM is involved in calculating any score.**
@@ -244,9 +244,12 @@ statements)
 
 ## 6. "Why this score?": factor contributions
 
-Each factor's **share** = `w_f × s_f / Σ (w × s)` × 100 %. Shares of the factors
-used always sum to **100 %** (when the score is above 0; all shares are 0 when no
-factor is of concern). `top_factors` lists up to three factors with the largest
+Each factor's **share** = `w_f × s_f / Σ (w × s)` × 100 %, computed from the
+sub-scores **as reported** (rounded to 4 decimals), so the shares always agree with
+the `sub_score` values in the response. Shares are reported to 2 decimals and sum to
+exactly **100 %** whenever any reported sub-score is above 0 (the rounding remainder
+goes to the largest share); they are all 0 when no factor is of concern (weighted
+total ≤ `CONTRIBUTION_EPSILON`). `top_factors` lists up to three factors with the largest
 shares. `a` and `k` scale all factors equally, so they do not change the shares.
 
 The assessment also returns the **input values used** (e.g. 24-h PM2.5, AQI and
@@ -272,7 +275,12 @@ reason, the **data sources** per provider (`live` / `cache` / `stale` and
 ## 8. Versioning
 
 History: **1.0.0** first version; **1.1.0** altitude excluded from hourly scores,
-safe windows and routines (reported separately).
+safe windows and routines (reported separately); **1.1.1** contributions computed
+from the reported (rounded) sub-scores: a factor shown with sub-score 0 never carries a
+share, and shares are exactly 100 % or all 0 (scores and levels unchanged); **1.2.0** in
+`travel` context, when altitude risk applies (sub-score > 0), the cold sub-score is capped at
+0.40 (`COLD_SUBSCORE_CAP_WITH_ALTITUDE`) so cold nights do not stack fully on top of altitude
+(Leh/Pangong: Papa 68, heart disease, stays Dangerous; Priya 34, asthma, 98 -> 73 Very High).
 
 `ENGINE_VERSION` in `risk_config.py` follows semantic versioning: any change to a
 threshold, weight or formula changes the version, and every assessment records the

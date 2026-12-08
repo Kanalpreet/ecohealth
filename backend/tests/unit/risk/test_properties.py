@@ -1,7 +1,7 @@
 """Property-based tests (hypothesis): invariants that must hold for ANY input."""
 
 import pytest
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from app.services.risk import MemberProfile, assess
@@ -53,6 +53,8 @@ def test_adding_a_condition_never_lowers_the_score(pm25, pm10, temp, rh, uv, ele
 
 @FAST
 @given(pm25s, pm10s, temps, rhs, uvs, elevations, ages, sensitivities, conditions, contexts)
+# Engine 1.1.0 regression: sub-score rounded to 0 but PM10 still took a 100 % share.
+@example(pm25=0.0, pm10=0.03125, temp=15.0, rh=0.0, uv=0.0, elevation=0.0, age=0, k=1.0, conds=[], context="home")
 def test_score_range_level_and_contributions(pm25, pm10, temp, rh, uv, elevation, age, k, conds, context):
     a = assess(MemberProfile(age=age, sensitivity=k, conditions=conds), snapshot(pm25, pm10, temp, rh, uv, elevation),
                context=context)
@@ -64,6 +66,32 @@ def test_score_range_level_and_contributions(pm25, pm10, temp, rh, uv, elevation
     else:
         assert total == 0
     assert all(0 <= f.sub_score <= 1 for f in a.factors)
+    assert {f.factor: f.contribution_pct for f in a.factors} == a.contributions
+
+
+# ---- explicit regressions for contributions vs reported sub-scores (engine 1.1.1) ----
+
+
+def _assess_pm10(pm10: float):
+    return assess(MemberProfile(age=0, sensitivity=1.0, conditions=[]), snapshot(0.0, pm10, 15.0, 0.0, 0.0, 0.0))
+
+
+def test_subscores_that_round_to_zero_have_no_contributions():
+    a = _assess_pm10(0.03125)  # the example hypothesis found
+    assert a.score == 0
+    assert all(f.sub_score == 0 for f in a.factors)
+    assert all(v == 0 for v in a.contributions.values())
+    assert all(f.contribution_pct == 0 for f in a.factors)
+    assert a.top_factors == []
+
+
+def test_tiny_nonzero_score_still_has_contributions_summing_to_100():
+    a = _assess_pm10(8.0)
+    assert a.score == 1
+    aq = next(f for f in a.factors if f.factor == "air_quality")
+    assert 0 < aq.sub_score < 0.01
+    assert a.contributions["air_quality"] == 100.0 and sum(a.contributions.values()) == 100.0
+    assert a.top_factors == ["air_quality"]
 
 
 @FAST

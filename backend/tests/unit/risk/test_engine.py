@@ -88,6 +88,19 @@ def test_altitude_applies_only_in_travel_context():
     assert [m.factor for m in missing.missing_factors] == ["altitude"]
 
 
+def test_cold_is_capped_when_altitude_applies_in_travel_context():
+    from app.services.risk.risk_config import COLD_SUBSCORE_CAP_WITH_ALTITUDE as CAP
+
+    def cold(a):
+        return next(f.sub_score for f in a.factors if f.factor == "cold")
+
+    high = make_snapshot(temperature=-6.0, elevation=4225.0)
+    assert cold(assess(PRIYA, high, context="travel")) == CAP
+    assert cold(assess(PRIYA, high)) > CAP  # home context: altitude not applied, no cap
+    low = make_snapshot(temperature=-6.0, elevation=216.0)
+    assert cold(assess(PRIYA, low, context="travel")) > CAP  # no altitude risk, no cap
+
+
 def test_data_sources_and_stale_providers_are_reported():
     snap = make_snapshot(sources={"open-meteo-air-quality": "stale", "open-meteo-weather": "cache"})
     a = assess(HEALTHY, snap)

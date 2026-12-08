@@ -1,0 +1,170 @@
+# Retrieval evaluation set (go A2). Synthetic, realistic questions; no real people.
+# expected: any of these card ids in the top results counts as a hit.
+# conditions: what the advice agent would know about the member (optional).
+# Change the cards / chunking / threshold to improve scores, never the questions.
+
+- id: q01
+  topic: heat
+  question: "elderly father with heart disease, 44 °C in Delhi, evening walk"
+  conditions: [heart_disease, elderly]
+  expected: [heat-heart-disease, heat-outdoor-activity-timing]
+- id: q02
+  topic: air_quality
+  question: "child with asthma, AQI 320, should she play outside"
+  conditions: [asthma, children]
+  expected: [air-children-pollution, gina-asthma-pollution, cpcb-aqi-health-poor-severe]
+- id: q03
+  topic: altitude
+  question: "flying from Delhi to Leh, what are the signs of altitude sickness"
+  expected: [altitude-ams-signs, ladakh-arrival-rest]
+- id: q04
+  topic: vector_borne
+  question: "trekking in Kerala in August, worried about mosquitoes"
+  expected: [vector-monsoon-season, ncvbdc-dengue-prevention, ncvbdc-malaria-prevention]
+- id: q05
+  topic: air_quality
+  question: "what does AQI 'Very Poor' mean for health"
+  expected: [cpcb-aqi-health-poor-severe, cpcb-aqi-categories]
+- id: q06
+  topic: air_quality
+  question: "what is the WHO safe limit for PM2.5"
+  expected: [who-aqg-pm25-guideline]
+- id: q07
+  topic: air_quality
+  question: "which mask protects against smog particles"
+  expected: [mohfw-air-masks]
+- id: q08
+  topic: air_quality
+  question: "grandmother with COPD during winter smog in Delhi"
+  conditions: [copd, elderly]
+  expected: [gold-copd-pollution, gold-copd-flare-signs]
+- id: q09
+  topic: air_quality
+  question: "is it ok to burn incense and use a mosquito coil at home when pollution is high"
+  expected: [mohfw-air-indoor-air]
+- id: q10
+  topic: air_quality
+  question: "best time of day for a morning walk when the air is polluted"
+  expected: [mohfw-air-reduce-exposure]
+- id: q11
+  topic: air_quality
+  question: "pregnant woman and air pollution, any risk to the baby"
+  conditions: [pregnancy]
+  expected: [who-air-vulnerable-groups]
+- id: q12
+  topic: air_quality
+  question: "how does air pollution affect the heart"
+  conditions: [heart_disease]
+  expected: [air-heart-disease-pollution, who-air-health-effects]
+- id: q13
+  topic: heat
+  question: "when does IMD declare a heat wave"
+  expected: [imd-heat-wave-criteria]
+- id: q14
+  topic: heat
+  question: "what should we do at home during a heat wave in May"
+  expected: [ndma-heat-dos, ndma-heat-donts]
+- id: q15
+  topic: heat
+  question: "construction worker feeling dizzy, sweating heavily and has cramps in the heat"
+  expected: [heat-exhaustion-signs]
+- id: q16
+  topic: emergency_signs
+  question: "person in the heat is confused, very hot skin and collapsed"
+  expected: [heat-stroke-emergency, emergency-general-steps]
+- id: q17
+  topic: heat
+  question: "diabetic mother going to the market at 40 degrees"
+  conditions: [diabetes]
+  expected: [heat-diabetes]
+- id: q18
+  topic: heat
+  question: "pregnant and it is 42 °C outside, what precautions"
+  conditions: [pregnancy]
+  expected: [heat-pregnancy]
+- id: q19
+  topic: heat
+  question: "toddler and grandparents at home during extreme heat"
+  conditions: [children, elderly]
+  expected: [heat-children-elderly-care, ndma-heat-vulnerable-groups]
+- id: q20
+  topic: hydration
+  question: "what to drink to replace salts after sweating, ORS or buttermilk"
+  expected: [hydration-ors-home-drinks]
+- id: q21
+  topic: hydration
+  question: "signs that a baby is dehydrated"
+  conditions: [children]
+  expected: [hydration-dehydration-signs]
+- id: q22
+  topic: cold
+  question: "cold wave warning in Lucknow, minimum 3 °C, how to stay warm"
+  expected: [ndma-cold-dos, imd-cold-wave-criteria]
+- id: q23
+  topic: cold
+  question: "is it safe to sleep with a coal angithi in the room"
+  expected: [ndma-cold-heating-safety]
+- id: q24
+  topic: cold
+  question: "numb white fingers and shivering after a night outside in the cold"
+  expected: [cold-hypothermia-frostbite-signs]
+- id: q25
+  topic: cold
+  question: "asthma gets worse in cold morning air"
+  conditions: [asthma]
+  expected: [cold-asthma-copd]
+- id: q26
+  topic: uv
+  question: "UV index 11 at noon, what does it mean"
+  expected: [who-uv-index-scale, who-uv-protection]
+- id: q27
+  topic: uv
+  question: "sun protection for kids at the beach"
+  conditions: [children]
+  expected: [who-uv-protection]
+- id: q28
+  topic: uv
+  question: "snow trek in Spiti, eyes and sunburn"
+  expected: [who-uv-altitude-snow]
+- id: q29
+  topic: altitude
+  question: "how fast can we go up during a Himalayan trek above 3000 m"
+  expected: [altitude-staged-ascent]
+- id: q30
+  topic: emergency_signs
+  question: "trekker is breathless even when resting and has a wet cough at 4000 m"
+  expected: [altitude-hape-warning-signs, altitude-descent-rule]
+- id: q31
+  topic: emergency_signs
+  question: "friend at altitude is stumbling and confused"
+  expected: [altitude-hace-warning-signs, altitude-descent-rule]
+- id: q32
+  topic: altitude
+  question: "father with heart disease wants to visit Ladakh, what should he do before going"
+  conditions: [heart_disease, elderly]
+  expected: [cdc-altitude-health-conditions, ladakh-arrival-rest]
+- id: q33
+  topic: altitude
+  question: "I am very fit, can I still get altitude sickness"
+  expected: [cdc-altitude-risk-factors]
+- id: q34
+  topic: vector_borne
+  question: "fever went down after three days but now stomach pain and vomiting, dengue season"
+  expected: [who-dengue-warning-signs]
+- id: q35
+  topic: vector_borne
+  question: "how to stop mosquitoes breeding in the cooler and flower pots"
+  expected: [ncvbdc-dengue-prevention]
+- id: q36
+  topic: vector_borne
+  question: "high fever with severe joint pain after mosquito bites"
+  expected: [ncvbdc-chikungunya]
+- id: q37
+  topic: travel_general
+  question: "what health documents and medicines to pack for a family trip"
+  expected: [travel-prepare-health-kit]
+- id: q38
+  topic: emergency_signs
+  question: "child with asthma cannot speak in full sentences and lips look blue"
+  conditions: [asthma, children]
+  expected: [gina-asthma-emergency-signs]

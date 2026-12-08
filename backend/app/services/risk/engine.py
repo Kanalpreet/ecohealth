@@ -189,6 +189,8 @@ def _point_inputs(
         if context == "travel":
             pt.subscores["altitude"] = fx.altitude_subscore(snapshot.elevation_m)
             pt.values["altitude"] = snapshot.elevation_m
+            if pt.subscores["altitude"] > 0 and "cold" in pt.subscores:
+                pt.subscores["cold"] = min(pt.subscores["cold"], cfg.COLD_SUBSCORE_CAP_WITH_ALTITUDE)
         else:
             pt.not_applied.append(
                 MissingFactor(factor="altitude", reason="altitude is applied in travel context only")
@@ -217,19 +219,20 @@ def _score(member: MemberProfile, point: _Point) -> _Scored:
     multipliers, unknown = fx.condition_multipliers(member.conditions)
     age_mod = fx.age_modifier(member.age)
     score, weights, contributions = fx.combine(point.subscores, multipliers, age_mod, member.sensitivity)
+    reported = fx.round_contributions(contributions)
     ordered = [f for f in cfg.FACTORS if f in point.subscores]
     results = [
         FactorResult(
             factor=f,
             value=point.values[f],
-            sub_score=round(point.subscores[f], 4),
+            sub_score=round(point.subscores[f], cfg.SUBSCORE_DECIMALS),
             weight=round(weights[f], 4),
-            contribution_pct=round(contributions[f], 2),
+            contribution_pct=reported[f],
         )
         for f in ordered
     ]
     top = [f for f in sorted(ordered, key=lambda f: -contributions[f]) if contributions[f] > 0][: cfg.TOP_FACTORS]
-    return _Scored(score, fx.level_for(score), results, contributions, top, multipliers, unknown, age_mod)
+    return _Scored(score, fx.level_for(score), results, reported, top, multipliers, unknown, age_mod)
 
 
 def _altitude_risk(snapshot: EnvironmentSnapshot, context: Context) -> AltitudeRisk:
@@ -273,7 +276,7 @@ def assess(
         score=scored.score,
         level=scored.level,
         factors=scored.factors,
-        contributions={f: round(v, 2) for f, v in scored.contributions.items()},
+        contributions=dict(scored.contributions),
         top_factors=scored.top,
         inputs=point.inputs,
         missing_factors=point.missing,
