@@ -41,7 +41,7 @@ from app.services.travel.plan import make_plan
 logger = logging.getLogger(__name__)
 
 MAX_PASSAGES_TOTAL = 6
-PASSAGE_CHARS = 600
+PASSAGE_CHARS = 400
 
 
 class ToolError(Exception):

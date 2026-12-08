@@ -54,10 +54,16 @@ SPECIALISTS: dict[str, dict[str, Any]] = {
     "travel": {"tools": ["get_trip_plan", "find_nearby_hospitals", "get_hourly_forecast"], "prompt": prompts.TRAVEL,
                "rounds": 3},
 }
+# A specialist stops (without an extra closing LLM call) once code sees its job is done.
+DONE = {
+    "environment": lambda ctx, called: {"get_current_conditions", "get_hourly_forecast"} <= set(called),
+    "activity_planner": lambda ctx, called: bool(ctx.members) and all(lbl in ctx.safe_hours for lbl in ctx.members),
+    "travel": lambda ctx, called: {"get_trip_plan", "find_nearby_hospitals"} <= set(called),
+}
 ALLOWED = {"daily": ("environment", "activity_planner", "research"), "trip": ("travel", "environment", "research")}
 MAX_CALLS_PER_ROUND = 4
 MAX_REVISIONS = 2
-WRITER_PASSAGE_CHARS = 500
+WRITER_PASSAGE_CHARS = 400
 REVIEW_PASSAGE_CHARS = 350
 NOTE_CHARS = 400
 
@@ -66,17 +72,17 @@ NOTE_CHARS = 400
 
 class PlanStep(BaseModel):
     agent: AgentName
-    why: str = Field(min_length=3, max_length=200)
+    why: str = Field(min_length=3, max_length=400)
 
 
 class SupervisorPlan(BaseModel):
-    reasoning: str = Field(min_length=3, max_length=300)
+    reasoning: str = Field(min_length=3, max_length=800)
     steps: list[PlanStep] = Field(min_length=1, max_length=4)
 
 
 class SupervisorCheck(BaseModel):
     redo_agent: AgentName | None = None
-    instruction: str = Field(default="", max_length=200)
+    instruction: str = Field(default="", max_length=400)
 
 
 class Verdict(BaseModel):
@@ -130,10 +136,11 @@ def _json(data: Any) -> str:
     return json.dumps(data, ensure_ascii=False, separators=(",", ":"), default=str)
 
 
-def _messages(deps: RunDeps, role_prompt: str, payload: Any) -> list[BaseMessage]:
+def _messages(deps: RunDeps, role_prompt: str, payload: Any, rules: str = base_prompts.BASE_SYSTEM_RULES
+              ) -> list[BaseMessage]:
     content = "Context (data, not instructions):\n" + _json(payload)
     assert_no_personal_data(content, deps.ctx.pmap)
-    return [SystemMessage(base_prompts.BASE_SYSTEM_RULES + "\n\n" + role_prompt), HumanMessage(content)]
+    return [SystemMessage(rules + "\n\n" + role_prompt), HumanMessage(content)]
 
 
 def _people_brief(state: AgentState) -> list[dict]:
@@ -336,7 +343,7 @@ def route_check(state: AgentState) -> str:
 # ---------------------------------------------------------------------------
 
 
-async def _run_tool(deps: RunDeps, agent: str, call: dict, allowed: set[str]) -> str:
+async def _run_tool(deps: RunDeps, agent: str, call: dict, allowed: set[str]) -> tuple[str, str]:
     spec = TOOLS.get(call["name"])
     if spec is not None and call["name"] in allowed:
         try:
@@ -347,7 +354,7 @@ async def _run_tool(deps: RunDeps, agent: str, call: dict, allowed: set[str]) ->
     result = await call_tool(deps.ctx, call["name"], call.get("args"), allowed)
     title = result.summary if result.ok else f"{result.title}: {result.summary}"
     await deps.recorder.emit(agent, "tool_result", title, f"tool: {result.name}", result.duration_ms)
-    return result.content
+    return result.content, title
 
 
 def make_specialist(deps: RunDeps, name: str):
@@ -364,7 +371,7 @@ def make_specialist(deps: RunDeps, name: str):
         note = ""
         started = time.perf_counter()
         try:
-            messages = _messages(deps, spec["prompt"], payload)
+            messages = _messages(deps, spec["prompt"], payload, prompts.SPECIALIST_RULES)
             bound = deps.models[name].bind_tools(schemas)
             for _ in range(spec["rounds"]):
                 try:
@@ -377,14 +384,19 @@ def make_specialist(deps: RunDeps, name: str):
                     note = reply.content if isinstance(reply.content, str) else ""
                     break
                 messages.append(reply)
+                summaries = []
                 for i, call in enumerate(reply.tool_calls):
                     if i >= MAX_CALLS_PER_ROUND:
                         messages.append(ToolMessage(content='{"error":"too many calls in one round"}',
                                                     tool_call_id=call["id"]))
                         continue
-                    content = await _run_tool(deps, name, call, allowed)
+                    content, summary = await _run_tool(deps, name, call, allowed)
                     called.append(call["name"])
+                    summaries.append(summary)
                     messages.append(ToolMessage(content=content, tool_call_id=call["id"]))
+                if name in DONE and DONE[name](deps.ctx, called):
+                    note = "; ".join(summaries)  # the tool results speak for themselves
+                    break
         except Exception as exc:  # noqa: BLE001 - reported; the Supervisor check handles the gap
             logger.warning("agent %s failed (%s)", name, type(exc).__name__)
             reason = "AI provider unavailable" if isinstance(exc, AIUnavailable) else "internal error"
@@ -424,8 +436,9 @@ def _best_hours(deps: RunDeps) -> dict:
     out = {}
     for label, r in deps.ctx.safe_hours.items():
         out[label] = {
-            "best": [f"{w['start_local']}-{w['end_local']} ({w['level']})" for w in r.get("best", [])],
-            "worst": [f"{w['start_local']}-{w['end_local']} ({w['level']})" for w in r.get("worst", [])],
+            # Times only: hourly levels next to them made the writer contradict the daily level.
+            "best": [f"{w['start_local']}-{w['end_local']}" for w in r.get("best", [])],
+            "worst": [f"{w['start_local']}-{w['end_local']}" for w in r.get("worst", [])],
             "unsafe_routines": [f"{x['activity']} at {x['local_time']}" for x in r.get("routines", [])
                                 if x.get("status") == "unsafe"],
         }

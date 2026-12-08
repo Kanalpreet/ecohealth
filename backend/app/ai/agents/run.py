@@ -81,9 +81,10 @@ async def run_agents(ctx: ToolContext, recorder: EventRecorder, models: dict | N
         advice=advice, status=status, model=final.get("model"), plan=final.get("plan") or {},
         agents_used=list(final.get("agents_used") or []), tokens=_tokens(usage), error=final.get("error"),
     )
-    logger.info("agent run: kind=%s status=%s agents=%s tokens in=%d out=%d total=%d%s", ctx.kind, status,
+    by_model = ", ".join(f"{m}={int(u.get('total_tokens', 0))}" for m, u in (usage.usage_metadata or {}).items())
+    logger.info("agent run: kind=%s status=%s agents=%s tokens in=%d out=%d total=%d (%s)%s", ctx.kind, status,
                 ",".join(outcome.agents_used) or "-", outcome.tokens["input"], outcome.tokens["output"],
-                outcome.tokens["total"], f" error={outcome.error}" if outcome.error else "")
+                outcome.tokens["total"], by_model or "-", f" error={outcome.error}" if outcome.error else "")
     return outcome
 
 
