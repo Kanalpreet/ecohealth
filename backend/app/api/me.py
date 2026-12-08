@@ -12,7 +12,8 @@ from app.models import Alert, FamilyMember
 from app.schemas.alert import AlertExport, AlertSettingsRead, AlertSettingsUpdate
 from app.schemas.auth import MemberExport, UserExport
 from app.schemas.user import UserRead, UserUpdate
-from app.services import alerts, trips
+from app.schemas.advice import AdviceExport
+from app.services import advice, alerts, trips
 from app.services.alerts import AlertSettingsError
 
 router = APIRouter(prefix="/me", tags=["me"])
@@ -36,7 +37,7 @@ def update_me(body: UserUpdate, user: CurrentUser, db: DbDep) -> UserRead:
 @router.delete("", status_code=status.HTTP_204_NO_CONTENT)
 def delete_me(user: CurrentUser, db: DbDep, response: Response, settings: SettingsDep) -> Response:
     """Delete the account and ALL its data (members, routines, refresh tokens, trips,
-    alerts and alert settings cascade in PostgreSQL)."""
+    alerts, alert settings, advice and AI usage counts cascade in PostgreSQL)."""
     db.delete(user)
     db.commit()
     response.status_code = status.HTTP_204_NO_CONTENT
@@ -62,6 +63,7 @@ def export_me(user: CurrentUser, db: DbDep) -> UserExport:
         trips=[trips.to_read(t) for t in trips.list_trips(db, user)],
         alerts=[AlertExport.model_validate(a) for a in user_alerts],
         alert_settings=alerts.settings_read(alerts.get_settings_row(db, user)),
+        advice=[AdviceExport.model_validate(a) for a in advice.list_for_export(db, user)],
     )
 
 

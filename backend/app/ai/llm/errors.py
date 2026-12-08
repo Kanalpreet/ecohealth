@@ -9,10 +9,12 @@ from typing import Literal
 
 import httpx
 
-ErrorKind = Literal["timeout", "rate_limit", "server", "auth", "bad_request", "connection", "other"]
+ErrorKind = Literal["timeout", "rate_limit", "server", "auth", "tool_use_failed", "bad_request", "connection", "other"]
 
 # Worth retrying on the SAME provider (transient). Everything else moves on at once.
-RETRYABLE: frozenset[str] = frozenset({"timeout", "rate_limit", "server"})
+# tool_use_failed: Groq rejected the model's own tool call (none made, or invalid JSON). The
+# output is sampled, so a new attempt usually succeeds.
+RETRYABLE: frozenset[str] = frozenset({"timeout", "rate_limit", "server", "tool_use_failed"})
 
 
 def _status(exc: BaseException) -> int | None:
@@ -23,6 +25,14 @@ def _status(exc: BaseException) -> int | None:
     response = getattr(exc, "response", None)
     value = getattr(response, "status_code", None)
     return value if isinstance(value, int) and 100 <= value < 600 else None
+
+
+def error_code(exc: BaseException) -> str | None:
+    """The provider's error code from an SDK error body, e.g. Groq's "tool_use_failed"."""
+    body = getattr(exc, "body", None)
+    error = body.get("error", body) if isinstance(body, dict) else None
+    code = error.get("code") if isinstance(error, dict) else None
+    return code if isinstance(code, str) else None
 
 
 def _classify_one(exc: BaseException) -> ErrorKind:
@@ -39,6 +49,8 @@ def _classify_one(exc: BaseException) -> ErrorKind:
             return "server"
         if status in (401, 403):
             return "auth"
+        if status == 400 and error_code(exc) == "tool_use_failed":
+            return "tool_use_failed"
         if status >= 400:
             return "bad_request"
     if "ratelimit" in name or "resourceexhausted" in name:
@@ -61,3 +73,21 @@ def classify(exc: BaseException) -> ErrorKind:
             return kind
         current = current.__cause__ or current.__context__
     return "other"
+
+
+MAX_ERROR_DETAIL_LENGTH = 200
+
+
+def bad_request_detail(exc: BaseException) -> str:
+    """Provider error code + message of an HTTP 400, for the log.
+
+    Only the error body's `code`/`type` and `message` are used (truncated). Never the
+    prompt, the model's failed output (`failed_generation`) or request headers (API keys).
+    """
+    body = getattr(exc, "body", None)
+    error = body.get("error", body) if isinstance(body, dict) else None
+    if not isinstance(error, dict):
+        return ""
+    code = error.get("code") or error.get("type") or "unknown"
+    message = " ".join(str(error.get("message") or "").split())[:MAX_ERROR_DETAIL_LENGTH]
+    return f"code={code} message={message!r}"

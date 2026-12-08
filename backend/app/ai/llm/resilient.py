@@ -24,7 +24,7 @@ from langchain_core.runnables import Runnable, RunnableConfig
 from pydantic import ConfigDict, Field
 
 from app.ai.errors import AIUnavailable
-from app.ai.llm.errors import RETRYABLE, classify
+from app.ai.llm.errors import RETRYABLE, bad_request_detail, classify
 from app.services.environment.http import RetryPolicy
 
 logger = logging.getLogger(__name__)
@@ -115,6 +115,8 @@ class ResilientChatModel(BaseChatModel):
         """(retry?, kind). Logs provider + error kind only: never the message, prompt or key."""
         kind = classify(exc)
         retry = kind in RETRYABLE and attempt < self._attempts()
+        if kind in ("bad_request", "tool_use_failed") and (detail := bad_request_detail(exc)):
+            logger.warning("LLM provider %s bad request: %s", provider.name, detail)
         logger.warning(
             "LLM provider %s failed: %s (%s)%s",
             provider.name, kind, type(exc).__name__, f", retry {attempt}/{self.max_retries}" if retry else "",
@@ -129,7 +131,7 @@ class ResilientChatModel(BaseChatModel):
         **kwargs: Any,
     ) -> ChatResult:
         failures = list(self.skipped)
-        extra = {"stop": stop} if stop else {}
+        extra = {**({"stop": stop} if stop else {}), **kwargs}  # e.g. response_format (Groq json_schema)
         for provider in self.providers:
             for attempt in range(1, self._attempts() + 1):
                 try:
@@ -153,7 +155,7 @@ class ResilientChatModel(BaseChatModel):
         **kwargs: Any,
     ) -> ChatResult:
         failures = list(self.skipped)
-        extra = {"stop": stop} if stop else {}
+        extra = {**({"stop": stop} if stop else {}), **kwargs}  # e.g. response_format (Groq json_schema)
         for provider in self.providers:
             for attempt in range(1, self._attempts() + 1):
                 try:

@@ -5,6 +5,7 @@ from typing import Literal, Self
 from pydantic import AwareDatetime, BaseModel, EmailStr, Field, SecretStr, field_validator, model_validator
 
 from app.core.constants import PASSWORD_MAX_LENGTH
+from app.schemas.advice import AdviceExport
 from app.schemas.alert import AlertExport, AlertSettingsRead
 from app.schemas.common import InputSchema
 from app.schemas.family_member import FamilyMemberRead
@@ -55,6 +56,7 @@ class UserExport(BaseModel):
     trips: list[TripRead]
     alerts: list[AlertExport]
     alert_settings: AlertSettingsRead
+    advice: list[AdviceExport] = Field(default_factory=list)
 
 
 class MessageResponse(BaseModel):
