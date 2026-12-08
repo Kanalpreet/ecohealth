@@ -1,4 +1,4 @@
-# Climate Health Risk Engine (v1.1.1)
+# Climate Health Risk Engine (v1.2.0)
 
 Code: `backend/app/services/risk/` (all numbers in `risk_config.py`).
 Deterministic Python only: **no LLM is involved in calculating any score.**
@@ -277,7 +277,10 @@ reason, the **data sources** per provider (`live` / `cache` / `stale` and
 History: **1.0.0** first version; **1.1.0** altitude excluded from hourly scores,
 safe windows and routines (reported separately); **1.1.1** contributions computed
 from the reported (rounded) sub-scores: a factor shown with sub-score 0 never carries a
-share, and shares are exactly 100 % or all 0 (scores and levels unchanged).
+share, and shares are exactly 100 % or all 0 (scores and levels unchanged); **1.2.0** in
+`travel` context, when altitude risk applies (sub-score > 0), the cold sub-score is capped at
+0.40 (`COLD_SUBSCORE_CAP_WITH_ALTITUDE`) so cold nights do not stack fully on top of altitude
+(Leh/Pangong: Papa 68, heart disease, stays Dangerous; Priya 34, asthma, 98 -> 73 Very High).
 
 `ENGINE_VERSION` in `risk_config.py` follows semantic versioning: any change to a
 threshold, weight or formula changes the version, and every assessment records the

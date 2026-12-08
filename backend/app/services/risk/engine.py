@@ -189,6 +189,8 @@ def _point_inputs(
         if context == "travel":
             pt.subscores["altitude"] = fx.altitude_subscore(snapshot.elevation_m)
             pt.values["altitude"] = snapshot.elevation_m
+            if pt.subscores["altitude"] > 0 and "cold" in pt.subscores:
+                pt.subscores["cold"] = min(pt.subscores["cold"], cfg.COLD_SUBSCORE_CAP_WITH_ALTITUDE)
         else:
             pt.not_applied.append(
                 MissingFactor(factor="altitude", reason="altitude is applied in travel context only")

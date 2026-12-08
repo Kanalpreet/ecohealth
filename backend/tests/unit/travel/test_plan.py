@@ -77,6 +77,15 @@ def test_papa_is_high_or_above_with_doctor_warning_and_priya_inhaler():
     assert p.altitude.risk_category == "high"
 
 
+def test_cold_does_not_stack_fully_on_altitude_engine_1_2_0():
+    # Calibration (engine 1.2.0): at Pangong cold is capped when altitude applies.
+    p = plan_for(leh_trip())
+    papa = next(t for t in p.travellers if t.name == "Papa")
+    priya = next(t for t in p.travellers if t.name == "Priya")
+    assert papa.level in ("Very High", "Dangerous")
+    assert priya.level in ("High", "Very High")
+
+
 def test_stop_level_is_worst_daily_level_and_trip_level_is_worst_stop():
     trip = leh_trip(travellers=(PAPA,))
     p = plan_for(trip)
