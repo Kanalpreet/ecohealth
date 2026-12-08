@@ -6,9 +6,9 @@ import { Bell, BellRing, Clock, Database, Download, LogOut, Mail, MapPin, Pencil
 import { LocationPicker } from '../../components/map/LocationPicker'
 import { SafeMap } from '../../components/map/SafeMap'
 import { Alert } from '../../components/ui/Alert'
-import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Drawer } from '../../components/ui/Drawer'
+import { ErrorState } from '../../components/ui/ErrorState'
 import { Input } from '../../components/ui/Input'
 import { Modal } from '../../components/ui/Modal'
 import { Select } from '../../components/ui/Select'
@@ -175,12 +175,6 @@ function HomeAreaSection({ user }) {
   )
 }
 
-const ALERT_ROWS = [
-  { icon: Mail, label: 'Daily 6 AM brief by email' },
-  { icon: BellRing, label: 'Browser notifications' },
-  { icon: Clock, label: 'Quiet hours (10 PM – 6 AM)' },
-]
-
 function Switch({ checked, onChange, label, disabled }) {
   return (
     <button
@@ -201,16 +195,14 @@ function Switch({ checked, onChange, label, disabled }) {
 }
 
 /**
- * Alerts: uses GET/PATCH /me/alert-settings when the backend has it; while it answers
- * 404/501 the rows stay disabled with "Coming soon". Browser push permission is NOT
- * requested here; the switch only stores the preference (push arrives with backend work).
+ * Alerts: GET/PATCH /me/alert-settings. Browser push permission is NOT requested here;
+ * the switch only stores the preference (push arrives with backend work).
  */
 function AlertsSection() {
   const { toast } = useToast()
   const settings = useAlertSettings()
   const update = useUpdateAlertSettings()
-  const s = settings.data?.data
-  const available = settings.isSuccess && !settings.data.preview && s
+  const s = settings.data
 
   async function save(changes) {
     try {
@@ -229,28 +221,10 @@ function AlertsSection() {
     )
   }
 
-  if (!available) {
+  if (settings.isError || !s) {
     return (
       <Section icon={Bell} title="Alerts" description="Choose how and when you want to get updates.">
-        {settings.isError && <p className="mb-2 text-sm text-danger">Alert settings didn't load: {settings.error.message}</p>}
-        <ul className="flex flex-col divide-y divide-line">
-          {ALERT_ROWS.map(({ icon: Icon, label }) => (
-            <li key={label} className="flex items-center gap-3 py-3">
-              <Icon aria-hidden="true" size={18} className="text-muted" />
-              <span className="flex-1 text-sm text-muted">{label}</span>
-              <Badge>Coming soon</Badge>
-              <span
-                role="switch"
-                aria-checked="false"
-                aria-disabled="true"
-                aria-label={`${label} (coming soon)`}
-                className="relative inline-flex h-6 w-11 cursor-not-allowed rounded-pill bg-line-strong/40"
-              >
-                <span className="absolute top-0.5 left-0.5 size-5 rounded-full bg-surface shadow-card" />
-              </span>
-            </li>
-          ))}
-        </ul>
+        <ErrorState title="Alert settings didn't load" error={settings.error} onRetry={() => settings.refetch()} />
       </Section>
     )
   }
