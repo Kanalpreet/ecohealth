@@ -373,12 +373,12 @@ All backend calls go through `services/api.js`; server data uses TanStack Query
   chunks.
 
 ### Onboarding (`/onboarding`)
-- **Steps:** Account (done) → Home area → Family (optional, "Skip for now").
+- **Steps:** Account (done) → About you (the user's own "self" member: age, conditions,
+  other health information, routines) → Add family members (optional) → Home area.
+  If the self member doesn't exist (older backend), About you shows a short note and continues.
 - **Home area** (`components/map/LocationPicker.jsx`, also used in Settings):
   - "Use my current location": browser geolocation, requested only on click.
-  - Place search: Open-Meteo Geocoding API (`services/geocoding.js`), free with no key,
-    data from GeoNames (CC BY 4.0). Debounced 350 ms; searches India first and falls
-    back to worldwide. Only the typed text is sent.
+  - Place search: `components/ui/PlaceSearch.jsx` (see "Health profiles" below).
   - Clicking the map: MapLibre GL JS with the OpenFreeMap "positron" style (free, no
     key; © OpenStreetMap contributors, © OpenMapTiles). The attribution is always shown.
   - Every point is rounded to 2 decimals (about 1 km) before it is shown or saved, and
@@ -549,8 +549,8 @@ Hooks: `hooks/useTripsAlerts.js` and `hooks/useAdvice.js`.
   travellers); empty, loading and error states.
 - **`/trips/new`, `/trips/:id/edit`** (`TripFormPage.jsx`): four steps (Details,
   Travellers, Stops, Review).
-  - Stops come from the place search (`services/geocoding.js`, which now also returns
-    the Open-Meteo `elevation`), can be reordered or removed, and have arrive/leave dates.
+  - Stops come from the India place search (`PlaceSearch`, with elevation), can be
+    reordered or removed, and have arrive/leave dates. Trip types include "Trek".
   - A lazy `RouteMap` shows numbered stops joined by a dashed line, with the same map
     safety and fallback as other maps.
   - Validation (`lib/trips.js` `validateTrip`): name 1–100 characters, a trip type, start
@@ -764,3 +764,29 @@ Vercel's address alone.
 - **If the client IP can't be established reliably:** the per-IP login limit then counts
   per proxy address, so it is weaker. The per-email limit still protects each account.
 - This needs a decision on the backend side.
+
+### Health profiles, place search, journey and emergency (Phase 1)
+Built to the Phase 1 contract (relation/self members, conditions, climate profile, places,
+trip legs, emergency). Every new endpoint degrades to a short friendly message on 404/errors.
+
+- **Members:** `relation` (Father, Mother, … Other) on the member form; the user's own
+  `is_self` member is listed first on /family with a "You" badge and can't be removed.
+  Conditions come from `GET /conditions` (`useConditions`; the small built-in list is the
+  fallback, with a note). "Other health information" (`health_notes`, 300 characters, live
+  counter). After a save, `condition_suggestions` are offered: "We think these may be affected
+  by climate: …" with Confirm (`POST /members/{id}/condition-suggestions/accept`) / Dismiss.
+- **Climate profile** (`components/family/ClimateProfileCard.jsx`, member page):
+  `GET /members/{id}/climate-profile`; each condition's factors as Low/Medium/High chips
+  (text + dot count, never colour alone), "Not affected by climate" and the disclaimer.
+- **Place search** (`components/ui/PlaceSearch.jsx`): `GET /places/search?q=` (India only),
+  debounced 300 ms, from 2 characters, shows "Name, District, State"; ARIA combobox
+  (↓/↑, Enter, Escape). Used for the home area (onboarding, Settings) and every trip stop.
+  Picking a place sets the time zone to Asia/Kolkata.
+- **Advice:** when a card has `dos`/`donts`, they are shown as "Do" (green check) and
+  "Don't" (red cross) lists; otherwise the plain `actions`.
+- **Trip page "Journey":** one step per `plan.legs[]` item: altitude, temperature and AQI
+  change chips (`null` → "No data") and the leg's precautions.
+- **Emergency** (`components/dashboard/EmergencyCard.jsx`): `GET /me/emergency`; the 3
+  nearest hospitals (distance, Call button when a phone is known) and the user's contacts.
+  Settings → **Emergency contacts**: up to 3 `{ name, phone }`, saved with
+  `PATCH /me { emergency_contacts }`.
