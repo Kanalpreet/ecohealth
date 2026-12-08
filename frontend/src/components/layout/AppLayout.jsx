@@ -25,14 +25,14 @@ const TABS = NAV.filter((n) => ['/dashboard', '/family', '/map', '/trips', '/ale
 
 /**
  * Topbar bell: number of alerts newer than the last visit to /alerts on this device
- * (first page only, shown as "9+" above 9). Hidden in Preview mode and on errors.
+ * (first page only, shown as "9+" above 9). Hidden while loading and on errors.
  */
 function AlertsBell() {
   const feed = useAlertsFeed(null)
   const first = feed.data?.pages?.[0]
-  if (!first || first.preview) return null
+  if (!first) return null
   const seen = loadAlertsSeen()
-  const count = first.data.items.filter((a) => !seen || a.created_at > seen).length
+  const count = first.items.filter((a) => !seen || a.created_at > seen).length
   return (
     <Link
       to="/alerts"
