@@ -684,3 +684,60 @@ export async function streamAgentRun(runId, { onEvent, signal } = {}) {
   }
   return { status: 'done' }
 }
+
+// ---------------------------------------------------------------------------
+// Chat assistant ("Ask EcoHealth") and memory. A message starts an agent run: follow it with
+// streamAgentRun(run_id), then reload the conversation to get the reply.
+// ---------------------------------------------------------------------------
+
+/** POST /chat/conversations  body: { title? } -> { id, title, created_at }. */
+export function createConversation(title) {
+  return request('/chat/conversations', { method: 'POST', body: title ? { title } : {} })
+}
+
+/** GET /chat/conversations -> [{ id, title, updated_at }] (newest first). */
+export function listConversations() {
+  return request('/chat/conversations')
+}
+
+/**
+ * GET /chat/conversations/{id} -> { id, title, messages: [{ id, role: "user"|"assistant", content,
+ *   run_id, sources: [{ title, publisher, url }], memory_suggestions: [{ member_id, member_name, text }],
+ *   created_at }] }
+ */
+export function getConversation(conversationId) {
+  return request(`/chat/conversations/${encodeURIComponent(conversationId)}`)
+}
+
+/** DELETE /chat/conversations/{id} -> 204. */
+export function deleteConversation(conversationId) {
+  return request(`/chat/conversations/${encodeURIComponent(conversationId)}`, { method: 'DELETE' })
+}
+
+/**
+ * POST /chat/conversations/{id}/messages  body: { content (1-1000 chars) } -> { message_id, run_id }.
+ * 429 when today's question limit is reached (see getChatUsage).
+ */
+export function sendChatMessage(conversationId, content) {
+  return request(`/chat/conversations/${encodeURIComponent(conversationId)}/messages`, { method: 'POST', body: { content } })
+}
+
+/** GET /chat/usage -> { used, limit, resets_at }. */
+export function getChatUsage() {
+  return request('/chat/usage')
+}
+
+/** GET /memory -> [{ id, member_id | null, member_name | null, text, source, created_at }]. */
+export function listMemory() {
+  return request('/memory')
+}
+
+/** POST /memory  body: { member_id?, text } -> the saved memory item. */
+export function createMemory({ memberId, text }) {
+  return request('/memory', { method: 'POST', body: memberId ? { member_id: memberId, text } : { text } })
+}
+
+/** DELETE /memory/{id} -> 204. */
+export function deleteMemory(memoryId) {
+  return request(`/memory/${encodeURIComponent(memoryId)}`, { method: 'DELETE' })
+}
