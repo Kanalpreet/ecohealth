@@ -541,3 +541,62 @@ prepare (code: risk engine / trip plan, template, labels)
 - **Tokens:** a measured daily run used 16,347 tokens (20b 13,932, 120b 2,415); see the contract.
 - Demo: `backend\.venv\Scripts\python.exe scripts\advice_demo.py` (synthetic people, live
   data, Groq; everything rolled back) prints the trace, plan, agents, tool calls and tokens.
+
+## 13. Phase 3: chat assistant and memory
+
+Code: `app/ai/agents/chat.py` (chat graph, prompts `p3-1.2.0` in `agents/prompts.py`), tools
+`app/ai/tools/chat_tools.py`, services `app/services/chat.py` and `memory.py`, API
+`app/api/chat.py` ([api-contract-phase3.md](api-contract-phase3.md)).
+
+```
+gate (code: emergency words -> fixed "call 112" reply, no agents)
+  -> prepare (Phase 2 code: risk engine levels)
+  -> chat Supervisor (20b): web_search tool call only for news intent, then intent + the minimum
+     agents (at most 3)
+       out_of_scope -> fixed polite redirect (no other agents)
+  -> the Phase 2 specialist nodes (same tools; in chat also create_calendar_event, and
+     web_search for the Travel agent)
+  -> Assistant writer (20b, role chat_writer): 2-6 sentences, source ids, web_result_ids, optional
+     memory suggestions; on invalid JSON / rate limit: wait (Retry-After) and retry once, then a
+     shorter answer (2-3 sentences, less context), then the template
+  -> Safety & Verification (rule filter + chat rules in code + 20b; max 1 revision)
+  -> finish (code: labels -> names, sources, "From the web", calendar and memory suggestions)
+```
+
+- **Token limits (target ~10k per answer):** at most 3 specialists; at most 5 agent-chosen tool
+  calls per run (`ToolContext.max_tool_calls`); `find_safe_hours` only for the member(s) the
+  question names (`focus_labels`); tool results sent to the LLM are compacted (hourly forecast
+  -> min/max with times + 4 samples; passages 300 chars); the last 4 messages.
+- **Web search** is offered (to the Supervisor and the Travel agent) only when code finds news
+  intent in the question (GRAP, warnings/alerts, heat/cold wave, road closures, landslides,
+  snowfall, bans). `web_sources` lists only the results the writer marked in `web_result_ids`.
+- **Fallback reason:** a fallback run gets an `error` trace event from EcoHealth naming the
+  agent and the reason (provider error kinds only, e.g. `groq: json_validate_failed`).
+- **Privacy:** the question, the last 4 messages (max 300 chars each) and up to 20 approved
+  memory items are scrubbed with the run's `PseudonymMap` (names -> labels) and checked by
+  `assert_no_personal_data` like every other prompt. History roles are sent as
+  `family` / `assistant` (a plain word could equal part of a real name). `web_search` queries
+  are scrubbed, labels removed, and refused if anything personal remains.
+- **Context:** a chat run is a daily (home) context with the user's ongoing or next trip
+  attached, so the Travel agent can answer trip questions. `_stop()` treats "no stop
+  position" as home in that case.
+- **Memory** is never saved by the assistant: `memory_suggestions` are returned and the
+  user confirms them with `POST /memory`. Health conditions are refused (they belong in the
+  profile).
+- **Rules in code** for chat answers (besides the Phase 2 safety filter), run BEFORE the LLM
+  reviewer (`app/ai/agents/chat_checks.py`; one revision, then the safe template): no "her asthma" /
+  "his heart disease" phrasing; no mention of a calendar event that was not suggested;
+  condition tips must match the conditions of the member(s) the answer is about (inhaler /
+  asthma / COPD only with asthma or COPD, heart tips only with heart disease); every quoted
+  AQI / PM / temperature / UV / altitude number must be in the tool results for the same
+  location (trip questions get trip-stop data only, never home readings); carry items only from
+  the trip plan's `packing_checklist` (now in `get_trip_plan`) or the passages. Duplicate
+  sources (same publication) are removed.
+- **Failures:** if the Research agent fails, the writer step runs one knowledge search with the
+  question (same tool code). Any AI failure -> a safe summary from the risk engine.
+- **Limits:** 20 chat messages per user per UTC day (`CHAT_DAILY_MESSAGE_LIMIT`, own counter
+  from chat runs), 10 web searches per user per day, 1-hour web cache. `search_health_knowledge`
+  now also accepts a single topic/condition string (Groq rejects tool calls whose arguments do
+  not match the schema).
+- Demo: `backend\.venv\Scripts\python.exe scripts\chat_demo.py` (synthetic people, live data,
+  Groq; rolled back) asks 4 questions and prints plan, agents, tools, answer and tokens.
