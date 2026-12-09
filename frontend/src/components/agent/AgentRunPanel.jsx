@@ -1,23 +1,43 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { ChevronDown, Info, Network } from 'lucide-react'
-import { agentsIn, eventsSpanMs, formatDuration, planText } from '../../lib/agents'
+import { agentMeta, agentsIn, EVENT_LABELS, eventsSpanMs, formatDuration, planText } from '../../lib/agents'
 import { cn } from '../../lib/cn'
 import { Spinner } from '../ui/Spinner'
-import { AgentTimeline } from './AgentTimeline'
+import { AgentIcon, AgentTimeline } from './AgentTimeline'
 
 /**
  * Live view of an agent run (from useAgentRun): the Supervisor's plan at the top and one row per
  * real trace event as it streams in. When the run is done it collapses to
  * "Made by 5 agents in 14 s · View steps". Nothing here is simulated.
  */
-export function AgentRunPanel({ run }) {
+export function AgentRunPanel({ run, compact = false }) {
   const [open, setOpen] = useState(false)
   if (!run) return null
 
   const live = run.status === 'starting' || run.status === 'streaming'
   const events = run.events || []
   const agents = agentsIn(events)
+
+  // Compact (chat): one line with the agents working so far and the latest real step.
+  if (compact) {
+    if (!live) return null
+    const last = events[events.length - 1]
+    return (
+      <div role="status" className="flex flex-wrap items-center gap-2 rounded-control bg-subtle px-3 py-2 text-sm ring-1 ring-line ring-inset">
+        <Spinner label="Agents working" size={14} />
+        <span className="flex -space-x-1.5" aria-hidden="true">
+          {agents.map((a) => (
+            <AgentIcon key={a} agent={a} size={12} className="size-6 ring-2 ring-subtle" />
+          ))}
+        </span>
+        <span className="min-w-0 flex-1 truncate text-muted">
+          {last ? `${agentMeta(last.agent).label}: ${last.title || EVENT_LABELS[last.type] || last.type}` : 'Starting…'}
+        </span>
+        {agents.length > 0 && <span className="sr-only">Agents so far: {agents.map((a) => agentMeta(a).label).join(', ')}</span>}
+      </div>
+    )
+  }
   const plan = planText(null, events)
   const spanMs = eventsSpanMs(events) ?? (run.finishedAt && run.startedAt ? run.finishedAt - run.startedAt : null)
   const stepsLink = run.runId ? `/ai-activity/${run.runId}` : null

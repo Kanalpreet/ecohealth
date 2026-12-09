@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { motion } from 'motion/react'
-import { Bell, Bot, ChevronUp, LayoutDashboard, LogOut, MapPin, MapPinned, Plane, Settings, Users } from 'lucide-react'
+import { Bell, Bot, ChevronUp, MessageCircle, LayoutDashboard, LogOut, MapPin, MapPinned, Plane, Settings, Users } from 'lucide-react'
 import { useAuth } from '../../hooks/useAuth'
 import { useMotionSafe } from '../../hooks/useMotionSafe'
 import { cn } from '../../lib/cn'
@@ -18,6 +18,7 @@ const NAV = [
   { to: '/map', label: 'Risk Map', short: 'Map', icon: MapPinned },
   { to: '/trips', label: 'Trips', icon: Plane },
   { to: '/alerts', label: 'Alerts', icon: Bell },
+  { to: '/chat', label: 'Ask EcoHealth', icon: MessageCircle },
   { to: '/ai-activity', label: 'AI Activity', icon: Bot },
   { to: '/settings', label: 'Settings', icon: Settings },
 ]
