@@ -29,6 +29,7 @@ AGENT_NAMES: dict[str, str] = {
     "activity_planner": "Activity Planner",
     "travel": "Travel agent",
     "writer": "Advisor",
+    "assistant": "Assistant writer",  # Phase 3 chat
     "verifier": "Safety & Verification",
     "system": "EcoHealth",
 }

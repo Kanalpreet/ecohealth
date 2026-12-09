@@ -118,6 +118,7 @@ async def ainvoke_structured(
     config: RunnableConfig | None = None,
 ) -> StructuredResult[T]:
     attempts: list[str] = list(llm.skipped)
+    retry_after: float | None = None
     for provider in llm.providers:
         single = llm.only(provider.name)
         runnable = (
@@ -130,6 +131,7 @@ async def ainvoke_structured(
                 out = await runnable.ainvoke(conversation, config=config)
             except AIUnavailable as exc:  # transport failure, already retried where sensible
                 attempts.extend(exc.attempts)
+                retry_after = exc.retry_after if exc.retry_after is not None else retry_after
                 break
             parsed, error = out.get("parsed"), out.get("parsing_error")
             if error is not None or parsed is None:
@@ -143,4 +145,4 @@ async def ainvoke_structured(
                 conversation = [*messages, _retry_message(schema, problems)]
             else:
                 attempts.append(f"{provider.name}: invalid_output")
-    raise AIUnavailable("no provider returned valid structured output", attempts)
+    raise AIUnavailable("no provider returned valid structured output", attempts, retry_after=retry_after)

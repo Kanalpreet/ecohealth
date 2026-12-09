@@ -49,17 +49,21 @@ SPECIALISTS: dict[str, dict[str, Any]] = {
     "environment": {"tools": ["get_current_conditions", "get_hourly_forecast"], "prompt": prompts.ENVIRONMENT,
                     "rounds": 3},
     "activity_planner": {"tools": ["find_safe_hours", "get_member_profile", "calculate_risk"],
-                         "prompt": prompts.ACTIVITY_PLANNER, "rounds": 3},
+                         "chat_tools": ["create_calendar_event"], "prompt": prompts.ACTIVITY_PLANNER,
+                         "chat_prompt": prompts.CHAT_ACTIVITY_PLANNER, "rounds": 3},
     "research": {"tools": ["search_health_knowledge"], "prompt": prompts.RESEARCH, "rounds": 2},
-    "travel": {"tools": ["get_trip_plan", "find_nearby_hospitals", "get_hourly_forecast"], "prompt": prompts.TRAVEL,
-               "rounds": 3},
+    "travel": {"tools": ["get_trip_plan", "find_nearby_hospitals", "get_hourly_forecast"],
+               "chat_tools": ["web_search", "create_calendar_event"], "prompt": prompts.TRAVEL, "rounds": 3},
 }
+# Phase 3: "chat_tools" are offered only in chat runs (web_search only when a Tavily key is set).
 # A specialist stops (without an extra closing LLM call) once code sees its job is done.
 DONE = {
     "environment": lambda ctx, called: {"get_current_conditions", "get_hourly_forecast"} <= set(called),
     "activity_planner": lambda ctx, called: bool(ctx.members) and all(lbl in ctx.safe_hours for lbl in ctx.members),
     "travel": lambda ctx, called: {"get_trip_plan", "find_nearby_hospitals"} <= set(called),
 }
+CHAT_PLANNER_DONE = (lambda ctx, called: all(lbl in ctx.safe_hours for lbl in ctx.focus_labels)
+                     if ctx.focus_labels else bool(ctx.safe_hours))
 ALLOWED = {"daily": ("environment", "activity_planner", "research"), "trip": ("travel", "environment", "research")}
 MAX_CALLS_PER_ROUND = 4
 MAX_REVISIONS = 2
@@ -155,8 +159,10 @@ def _task(deps: RunDeps, state: AgentState) -> dict:
     if ctx.trip is not None:
         task["stops"] = [{"position": s.position, "place": ctx.pmap.scrub(s.place, 60),
                           "dates": f"{s.arrive_date}..{s.leave_date}"} for s in ctx.trip.stops]
-    else:
+    if ctx.trip is None or ctx.chat:
         task["area"] = ctx.area
+    if state.get("question"):  # Phase 3 chat: the user's question (already pseudonymised)
+        task["question"] = state["question"]
     return task
 
 
@@ -343,7 +349,51 @@ def route_check(state: AgentState) -> str:
 # ---------------------------------------------------------------------------
 
 
-async def _run_tool(deps: RunDeps, agent: str, call: dict, allowed: set[str]) -> tuple[str, str]:
+CHAT_PASSAGE_CHARS = 300
+
+
+def _extreme(points: list[dict], key: str) -> dict | None:
+    values = [p for p in points if p.get(key) is not None]
+    if not values:
+        return None
+    lo, hi = min(values, key=lambda p: p[key]), max(values, key=lambda p: p[key])
+    return {"min": lo[key], "min_at": lo["local"], "max": hi[key], "max_at": hi["local"]}
+
+
+def compact_for_llm(name: str, content: str) -> str:
+    """Chat runs: a shorter tool result for the LLM (summaries, not full hourly arrays).
+    The full result stays in the ToolContext for our own code."""
+    try:
+        data = json.loads(content)
+    except ValueError:
+        return content
+    if not isinstance(data, dict) or "error" in data:
+        return content
+    if name == "get_hourly_forecast" and isinstance(data.get("hourly"), list):
+        points = data.pop("hourly")
+        data["hours"] = len(points)
+        for key in ("aqi", "temp_c", "uv"):
+            if (ext := _extreme(points, key)) is not None:
+                data[key] = ext
+        data["every_3h"] = points[::3][:4]
+    elif name == "find_safe_hours":
+        for key in ("best", "worst"):
+            data[key] = data.get(key, [])[:2]
+    elif name == "search_health_knowledge":
+        for r in data.get("results", []):
+            r["text"] = r.get("text", "")[:CHAT_PASSAGE_CHARS]
+    return _json(data)
+
+
+async def _run_tool(deps: RunDeps, agent: str, call: dict, allowed: set[str], *, capped: bool = True
+                    ) -> tuple[str, str]:
+    ctx = deps.ctx
+    if capped and ctx.max_tool_calls is not None:
+        if ctx.tool_calls >= ctx.max_tool_calls:  # chat: hard cap on agent-chosen tool calls per run
+            await deps.recorder.emit(agent, "tool_result", f"skipped {call['name'][:40]}: tool call limit reached",
+                                     f"at most {ctx.max_tool_calls} tool calls per chat answer")
+            return '{"error":"tool call limit reached: answer with what you have"}', "tool call limit reached"
+        ctx.tool_calls += 1
     spec = TOOLS.get(call["name"])
     if spec is not None and call["name"] in allowed:
         try:
@@ -354,24 +404,45 @@ async def _run_tool(deps: RunDeps, agent: str, call: dict, allowed: set[str]) ->
     result = await call_tool(deps.ctx, call["name"], call.get("args"), allowed)
     title = result.summary if result.ok else f"{result.title}: {result.summary}"
     await deps.recorder.emit(agent, "tool_result", title, f"tool: {result.name}", result.duration_ms)
-    return result.content, title
+    content = compact_for_llm(result.name, result.content) if ctx.chat and result.ok else result.content
+    return content, title
+
+
+def specialist_tools(ctx: ToolContext, name: str) -> list[str]:
+    spec = SPECIALISTS[name]
+    names = list(spec["tools"])
+    if ctx.chat:
+        names += [t for t in spec.get("chat_tools", []) if t != "web_search" or ctx.web_search is not None]
+    return names
 
 
 def make_specialist(deps: RunDeps, name: str):
     spec = SPECIALISTS[name]
-    allowed = set(spec["tools"])
-    schemas = [TOOLS[t].schema() for t in spec["tools"]]
+    names = specialist_tools(deps.ctx, name)
+    allowed = set(names)
+    schemas = [TOOLS[t].schema() for t in names]
+    role_prompt = (spec.get("chat_prompt", spec["prompt"]) + "\n" + prompts.CHAT_SPECIALIST if deps.ctx.chat
+                   else spec["prompt"])
+    # In chat a specialist works only on what the question needs (no "all labels done" rule):
+    # the planner is done once the member(s) asked about have safe hours.
+    done = DONE.get(name)
+    if deps.ctx.chat and name == "travel":
+        done = None
+    elif deps.ctx.chat and name == "activity_planner":
+        done = CHAT_PLANNER_DONE
 
     async def specialist(state: AgentState, config: RunnableConfig) -> dict:
         step = state["current"]
         verb = "asked for one more round from" if step.get("redo") else "handed off to"
         await deps.recorder.emit("supervisor", "handoff", f"{verb} the {AGENT_NAMES[name]}", step.get("why"))
         payload = {**_task(deps, state), "your_task": step.get("why", "")}
-        called = list(state.get("tools_called", {}).get(name, []))
+        if deps.ctx.chat and deps.ctx.focus_labels:  # chat: only the member(s) the question is about
+            payload["people"] = [p for p in payload["people"] if p["label"] in deps.ctx.focus_labels]
+        called =list(state.get("tools_called", {}).get(name, []))
         note = ""
         started = time.perf_counter()
         try:
-            messages = _messages(deps, spec["prompt"], payload, prompts.SPECIALIST_RULES)
+            messages = _messages(deps, role_prompt, payload, prompts.SPECIALIST_RULES)
             bound = deps.models[name].bind_tools(schemas)
             for _ in range(spec["rounds"]):
                 try:
@@ -394,8 +465,12 @@ def make_specialist(deps: RunDeps, name: str):
                     called.append(call["name"])
                     summaries.append(summary)
                     messages.append(ToolMessage(content=content, tool_call_id=call["id"]))
-                if name in DONE and DONE[name](deps.ctx, called):
+                if done is not None and done(deps.ctx, called):
                     note = "; ".join(summaries)  # the tool results speak for themselves
+                    break
+                ctx = deps.ctx
+                if ctx.max_tool_calls is not None and ctx.tool_calls >= ctx.max_tool_calls:
+                    note = "; ".join(summaries)  # the run's tool budget is used up: no extra LLM round
                     break
         except Exception as exc:  # noqa: BLE001 - reported; the Supervisor check handles the gap
             logger.warning("agent %s failed (%s)", name, type(exc).__name__)
