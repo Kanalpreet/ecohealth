@@ -824,3 +824,28 @@ If they answer 404, every screen falls back to the plain advice endpoints (no pa
   - The list shows recent runs: kind, status, the agents used (icons), time, duration and tokens.
   - A run's page shows its plan and full event timeline.
   - Navigation: in the sidebar, and on mobile as an icon next to Settings.
+
+### Chat assistant and memory (Phase 3)
+Endpoints: `/chat/conversations` (list, create, get, delete), `POST /chat/conversations/{id}/messages`
+-> `{ message_id, run_id }`, `GET /chat/usage`, `GET/POST/DELETE /memory`. A 404 shows
+"Ask EcoHealth isn't available yet" / "Memory isn't available yet" instead of a crash.
+
+- **"Ask EcoHealth"** (`pages/app/ChatPage.jsx`, `/chat/:conversationId?`, one route so switching
+  chats doesn't remount):
+  - **Layout:** conversations on the left (New chat, delete with confirm), messages on the right.
+    On phones, the list and a chat are separate views.
+  - **Entry points:** the sidebar, and a floating "Ask EcoHealth" button on the Dashboard.
+  - **Sending:** the question shows at once (a new chat is created on the first question), then
+    the compact live agent panel follows the real run (`AgentRunPanel compact`, the same SSE
+    reader as Phase 2). When the run is done, the conversation is reloaded for the reply.
+  - **Replies** (`components/chat/ChatMessage.jsx`): plain text, source chips, "View steps"
+    (`/ai-activity/{run_id}`), and memory suggestions: "Remember this? …" with Save
+    (`POST /memory`) or Dismiss.
+  - **Starter questions** on an empty chat. The walk question uses a real family member's name
+    from `GET /members`.
+  - **Usage:** "N of M questions left today". On a 429 a friendly limit message shows the reset
+    time, and the question stays in the box.
+  - **Note:** "EcoHealth is a risk-awareness tool, not medical advice. In an emergency, call 112."
+    is always shown under the chat.
+- **Settings → "What EcoHealth remembers":** the saved notes with delete, and "Add a note"
+  (member optional, 300 characters).
