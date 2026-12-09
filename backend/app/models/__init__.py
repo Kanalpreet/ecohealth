@@ -2,6 +2,7 @@
 (Alembic will import it to discover the schema)."""
 
 from app.models.advice import Advice
+from app.models.agent_run import AgentRun, AgentRunEvent
 from app.models.ai_usage import AiUsageDaily
 from app.models.alert import Alert, UserAlertSettings
 from app.models.env_cache import EnvCache
@@ -13,6 +14,8 @@ from app.models.user import User
 
 __all__ = [
     "Advice",
+    "AgentRun",
+    "AgentRunEvent",
     "AiUsageDaily",
     "Alert",
     "EnvCache", "FamilyMember", "RefreshToken", "Routine", "Trip", "TripStop", "User",

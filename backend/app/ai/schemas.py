@@ -53,6 +53,67 @@ class AdviceDraft(BaseModel):
 # ---- What the API returns ----
 
 
+class BestTime(BaseModel):
+    """Phase 2: a good time to go out today (from find_safe_hours, deterministic)."""
+
+    start: AwareDatetime  # UTC
+    end: AwareDatetime  # UTC, exclusive
+    reason: str
+
+
+class Measurement(BaseModel):
+    metric: str
+    value: float
+    unit: str
+    source: str  # data provider id, e.g. "open-meteo-air-quality"
+    as_of: AwareDatetime | None
+
+
+class FactorItem(BaseModel):
+    factor: str
+    value: float | None
+    unit: str | None
+    contribution_pct: float | None
+
+
+class MemberFactors(BaseModel):
+    member_id: uuid.UUID
+    profile: list[str] = Field(default_factory=list)  # e.g. "Asthma", "older adult"
+    factors: list[FactorItem]
+
+
+class Evidence(BaseModel):
+    claim: str
+    kind: Literal["measured", "forecast", "guidance"]
+    source_ids: list[str]
+
+
+class ExplanationSource(BaseModel):
+    id: str
+    kind: Literal["health", "data"]
+    title: str
+    publisher: str
+    url: str | None = None
+
+
+class Freshness(BaseModel):
+    provider: str
+    source: Literal["live", "cache", "stale"]
+    fetched_at: AwareDatetime
+    place: str | None = None
+
+
+class Explanation(BaseModel):
+    """Phase 2: how the advice was reached, built in code from the tool results."""
+
+    measurements: list[Measurement] = Field(default_factory=list)
+    member_factors: list[MemberFactors] = Field(default_factory=list)
+    evidence: list[Evidence] = Field(default_factory=list)
+    sources: list[ExplanationSource] = Field(default_factory=list)
+    data_freshness: list[Freshness] = Field(default_factory=list)
+    uncertainty: list[str] = Field(default_factory=list)
+
+
 class MemberAdviceCard(BaseModel):
     member_id: uuid.UUID
     relation: str  # the pseudonym label, e.g. "Father" or "Member 2"; the UI shows the real name by member_id
@@ -65,6 +126,7 @@ class MemberAdviceCard(BaseModel):
     donts: list[str] = Field(default_factory=list, max_length=MAX_DONTS)
     why: str
     sources: list[SourceRef]
+    best_time: list[BestTime] = Field(default_factory=list)  # Phase 2; [] for trips and older advice
 
 
 class FamilyAdvice(BaseModel):
@@ -80,6 +142,8 @@ class FamilyAdvice(BaseModel):
     engine_version: str
     template_version: str
     notes: list[str] = Field(default_factory=list)  # e.g. missing data, "AI unavailable, showing template advice"
+    run_id: uuid.UUID | None = None  # Phase 2: the agent run that produced it (None for older advice)
+    explanation: Explanation | None = None  # Phase 2
 
 
 class TripAdvice(FamilyAdvice):

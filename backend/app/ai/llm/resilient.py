@@ -40,6 +40,22 @@ class ProviderModel:
     runnable: Runnable  # what is actually invoked (base, or base.bind_tools(...))
 
 
+# Phase 2: on HTTP 429 the provider's Retry-After header is honoured up to this many seconds
+# (Groq's free tier asks to wait several seconds when its tokens-per-minute limit is hit).
+RATE_LIMIT_MAX_WAIT_SECONDS = 20.0
+
+
+def retry_after_seconds(exc: BaseException) -> float | None:
+    """Retry-After of a 429 response, if the SDK error carries one."""
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None)
+    try:
+        value = float(headers.get("retry-after")) if headers is not None else None
+    except (TypeError, ValueError):
+        return None
+    return min(max(value, 0.0), RATE_LIMIT_MAX_WAIT_SECONDS) if value is not None else None
+
+
 class ResilientChatModel(BaseChatModel):
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
@@ -144,7 +160,8 @@ class ResilientChatModel(BaseChatModel):
                     if not retry:
                         failures.append(f"{provider.name}: {kind}")
                         break
-                    self.sync_sleep(self.retry_policy.delay(attempt))
+                    wait = retry_after_seconds(exc) if kind == "rate_limit" else None
+                    self.sync_sleep(wait if wait is not None else self.retry_policy.delay(attempt))
         raise AIUnavailable("all LLM providers failed", failures)
 
     async def _agenerate(
@@ -169,7 +186,8 @@ class ResilientChatModel(BaseChatModel):
                     if not retry:
                         failures.append(f"{provider.name}: {kind}")
                         break
-                    await self.async_sleep(self.retry_policy.delay(attempt))
+                    wait = retry_after_seconds(exc) if kind == "rate_limit" else None
+                    await self.async_sleep(wait if wait is not None else self.retry_policy.delay(attempt))
         raise AIUnavailable("all LLM providers failed", failures)
 
 

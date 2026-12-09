@@ -25,13 +25,25 @@ from app.services.environment.http import RetryPolicy
 logger = logging.getLogger(__name__)
 
 # The planned agents (docs/ai.md). Each gets the same provider order.
-Role = Literal["context_analyst", "health_knowledge", "advisor", "safety_reviewer", "condition_suggester"]
-ROLES: tuple[Role, ...] = ("context_analyst", "health_knowledge", "advisor", "safety_reviewer", "condition_suggester")
+Role = Literal[
+    "context_analyst", "health_knowledge", "advisor", "safety_reviewer", "condition_suggester",
+    # Phase 2 agents
+    "supervisor", "environment", "research", "activity_planner", "travel", "verifier",
+]
+ROLES: tuple[Role, ...] = (
+    "context_analyst", "health_knowledge", "advisor", "safety_reviewer", "condition_suggester",
+    "supervisor", "environment", "research", "activity_planner", "travel", "verifier",
+)
+# The Phase 2 agent run uses these roles: every agent on the fast model (gpt-oss-20b)
+# except the writer ("advisor", GROQ_MODEL = gpt-oss-120b).
+AGENT_ROLES: tuple[Role, ...] = ("supervisor", "environment", "research", "activity_planner", "travel", "advisor",
+                                 "verifier")
 # Always on the fast model, whatever LLM_FAST_ROLES says (Phase 1: one short call per save).
-ALWAYS_FAST_ROLES = frozenset({"condition_suggester"})
+ALWAYS_FAST_ROLES = frozenset({"condition_suggester", "supervisor", "environment", "research", "activity_planner",
+                               "travel", "verifier"})
 
-# The Safety reviewer must be as repeatable as possible.
-ROLE_TEMPERATURE: dict[str, float] = {"safety_reviewer": 0.0}
+# The Safety reviewers must be as repeatable as possible.
+ROLE_TEMPERATURE: dict[str, float] = {"safety_reviewer": 0.0, "verifier": 0.0}
 
 OLLAMA_PROBE_TIMEOUT_SECONDS = 1.5
 OLLAMA_PROBE_CACHE_SECONDS = 60.0
