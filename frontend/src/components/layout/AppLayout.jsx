@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { motion } from 'motion/react'
-import { Bell, ChevronUp, LayoutDashboard, LogOut, MapPin, MapPinned, Plane, Settings, Users } from 'lucide-react'
+import { Bell, Bot, ChevronUp, LayoutDashboard, LogOut, MapPin, MapPinned, Plane, Settings, Users } from 'lucide-react'
 import { useAuth } from '../../hooks/useAuth'
 import { useMotionSafe } from '../../hooks/useMotionSafe'
 import { cn } from '../../lib/cn'
@@ -18,6 +18,7 @@ const NAV = [
   { to: '/map', label: 'Risk Map', short: 'Map', icon: MapPinned },
   { to: '/trips', label: 'Trips', icon: Plane },
   { to: '/alerts', label: 'Alerts', icon: Bell },
+  { to: '/ai-activity', label: 'AI Activity', icon: Bot },
   { to: '/settings', label: 'Settings', icon: Settings },
 ]
 // Mobile tab bar: five destinations; Settings is the gear in the mobile topbar.
@@ -183,6 +184,14 @@ export function AppLayout() {
               </Link>
             </div>
             <AlertsBell />
+            {/* Mobile: the tab bar is full, so AI Activity sits next to Settings in the topbar. */}
+            <Link
+              to="/ai-activity"
+              className="flex size-11 shrink-0 items-center justify-center rounded-pill bg-surface text-ink shadow-card ring-1 ring-line hover:bg-subtle lg:hidden"
+              aria-label="AI Activity"
+            >
+              <Bot aria-hidden="true" size={18} />
+            </Link>
             <Link
               to="/settings"
               className="flex size-11 shrink-0 items-center justify-center rounded-pill bg-surface text-ink shadow-card ring-1 ring-line hover:bg-subtle lg:hidden"
