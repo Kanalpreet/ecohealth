@@ -59,6 +59,9 @@ class UserExport(BaseModel):
     alerts: list[AlertExport]
     alert_settings: AlertSettingsRead
     advice: list[AdviceExport] = Field(default_factory=list)
+    # Phase 3: chat conversations with their messages, and the user's approved memory.
+    chat_conversations: list[dict] = Field(default_factory=list)
+    memory: list[dict] = Field(default_factory=list)
 
 
 class MessageResponse(BaseModel):

@@ -133,6 +133,13 @@ class Settings(BaseSettings):
     # false = traces keep only timings, models, tokens and tags; prompt/response text is redacted.
     langfuse_capture_content: bool = True
 
+    # ---- Chat assistant (Phase 3), see docs/api-contract-phase3.md ----
+    chat_daily_message_limit: int = Field(default=20, ge=0, le=1000)  # per user per UTC day; over -> 429
+    # Tavily web search (optional; without a key the web_search tool is simply not offered).
+    tavily_api_key: SecretStr | None = None
+    web_search_daily_limit: int = Field(default=10, ge=0, le=100)  # per user per UTC day
+    web_search_cache_minutes: int = Field(default=60, ge=1, le=24 * 60)
+
     # ---- Health knowledge base / RAG (go A2), see docs/ai.md section 11 ----
     # Relative paths are resolved against backend/. Both folders are gitignored.
     knowledge_cards_dir: Path = Path("knowledge/cards")

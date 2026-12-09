@@ -131,7 +131,7 @@ class ResilientChatModel(BaseChatModel):
         """(retry?, kind). Logs provider + error kind only: never the message, prompt or key."""
         kind = classify(exc)
         retry = kind in RETRYABLE and attempt < self._attempts()
-        if kind in ("bad_request", "tool_use_failed") and (detail := bad_request_detail(exc)):
+        if kind in ("bad_request", "tool_use_failed", "json_validate_failed") and (detail := bad_request_detail(exc)):
             logger.warning("LLM provider %s bad request: %s", provider.name, detail)
         logger.warning(
             "LLM provider %s failed: %s (%s)%s",
@@ -173,6 +173,7 @@ class ResilientChatModel(BaseChatModel):
     ) -> ChatResult:
         failures = list(self.skipped)
         extra = {**({"stop": stop} if stop else {}), **kwargs}  # e.g. response_format (Groq json_schema)
+        last_wait: float | None = None
         for provider in self.providers:
             for attempt in range(1, self._attempts() + 1):
                 try:
@@ -183,12 +184,14 @@ class ResilientChatModel(BaseChatModel):
                     raise
                 except Exception as exc:  # noqa: BLE001
                     retry, kind = self._on_error(provider, exc, attempt)
+                    wait = retry_after_seconds(exc) if kind == "rate_limit" else None
+                    if wait is not None:
+                        last_wait = wait
                     if not retry:
                         failures.append(f"{provider.name}: {kind}")
                         break
-                    wait = retry_after_seconds(exc) if kind == "rate_limit" else None
                     await self.async_sleep(wait if wait is not None else self.retry_policy.delay(attempt))
-        raise AIUnavailable("all LLM providers failed", failures)
+        raise AIUnavailable("all LLM providers failed", failures, retry_after=last_wait)
 
 
 def provider_of(message: BaseMessage) -> str | None:

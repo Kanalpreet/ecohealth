@@ -15,6 +15,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.advice import router as advice_router
 from app.api.agent import router as agent_router
 from app.api.alerts import router as alerts_router
+from app.api.chat import calendar_router, memory_router
+from app.api.chat import router as chat_router
 from app.api.auth import router as auth_router
 from app.api.health import router as health_router
 from app.api.me import router as me_router
@@ -71,3 +73,6 @@ app.include_router(alerts_router)
 app.include_router(advice_router)
 app.include_router(agent_router)
 app.include_router(places_router)
+app.include_router(chat_router)
+app.include_router(memory_router)
+app.include_router(calendar_router)

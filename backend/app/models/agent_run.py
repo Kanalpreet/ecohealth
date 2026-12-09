@@ -1,6 +1,6 @@
 """Agent runs and their trace events (Phase 2, docs/api-contract-phase2.md).
 
-One agent_runs row per advice generation by the agent graph; agent_run_events holds the
+One agent_runs row per advice generation or chat reply (kind 'chat', Phase 3); agent_run_events holds the
 short, human-readable steps (plan, tool calls, handoffs, reviews). Events use member
 LABELS ("Member 1"); `labels` maps label -> member id so the API can show real names to
 the owner. Deleting the user deletes their runs and events (CASCADE). Events older than
@@ -22,7 +22,7 @@ EVENT_TYPES = ("plan", "tool_call", "tool_result", "handoff", "review", "revise"
 class AgentRun(Base):
     __tablename__ = "agent_runs"
     __table_args__ = (
-        CheckConstraint("kind IN ('daily', 'trip')", name="kind_valid"),
+        CheckConstraint("kind IN ('daily', 'trip', 'chat')", name="kind_valid"),
         CheckConstraint("status IN ('running', 'done', 'fallback', 'failed')", name="status_valid"),
         CheckConstraint("kind = 'trip' OR trip_id IS NULL", name="daily_has_no_trip"),
         CheckConstraint("tokens_total >= 0", name="tokens_not_negative"),

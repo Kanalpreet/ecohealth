@@ -29,10 +29,12 @@ Role = Literal[
     "context_analyst", "health_knowledge", "advisor", "safety_reviewer", "condition_suggester",
     # Phase 2 agents
     "supervisor", "environment", "research", "activity_planner", "travel", "verifier",
+    # Phase 3: the chat answer writer (fast model; daily/trip advice keeps "advisor" = GROQ_MODEL)
+    "chat_writer",
 ]
 ROLES: tuple[Role, ...] = (
     "context_analyst", "health_knowledge", "advisor", "safety_reviewer", "condition_suggester",
-    "supervisor", "environment", "research", "activity_planner", "travel", "verifier",
+    "supervisor", "environment", "research", "activity_planner", "travel", "verifier", "chat_writer",
 )
 # The Phase 2 agent run uses these roles: every agent on the fast model (gpt-oss-20b)
 # except the writer ("advisor", GROQ_MODEL = gpt-oss-120b).
@@ -40,7 +42,9 @@ AGENT_ROLES: tuple[Role, ...] = ("supervisor", "environment", "research", "activ
                                  "verifier")
 # Always on the fast model, whatever LLM_FAST_ROLES says (Phase 1: one short call per save).
 ALWAYS_FAST_ROLES = frozenset({"condition_suggester", "supervisor", "environment", "research", "activity_planner",
-                               "travel", "verifier"})
+                               "travel", "verifier", "chat_writer"})
+# The Phase 3 chat run: the Phase 2 roles plus the chat answer writer.
+CHAT_ROLES: tuple[Role, ...] = (*AGENT_ROLES, "chat_writer")
 
 # The Safety reviewers must be as repeatable as possible.
 ROLE_TEMPERATURE: dict[str, float] = {"safety_reviewer": 0.0, "verifier": 0.0}

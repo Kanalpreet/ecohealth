@@ -47,6 +47,14 @@ class AIToolkit:
     model_for: Callable[[str], ResilientChatModel] = get_chat_model
     search_tool_factory: Callable[[], Any] | None = None
     retriever_factory: Callable[[], Any] | None = None  # Phase 2: hybrid knowledge search
+    web_search_factory: Callable[[], Any] | None = None  # Phase 3: () -> web search function or None
+
+    def web_search(self) -> Any:
+        if self.web_search_factory is not None:
+            return self.web_search_factory()
+        from app.ai.tools.chat_tools import tavily_search
+
+        return tavily_search()
 
     def retriever(self) -> Callable[[], Any]:
         if self.retriever_factory is not None:
