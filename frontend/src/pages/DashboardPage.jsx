@@ -1,4 +1,5 @@
-import { Info, Lightbulb, MapPin, Plus, Users } from 'lucide-react'
+import { Link } from 'react-router'
+import { Info, Lightbulb, MapPin, MessageCircle, Plus, Users } from 'lucide-react'
 import { AdviceCard } from '../components/advice/AdviceCard'
 import { AirTint } from '../components/dashboard/AirTint'
 import { EmergencyCard } from '../components/dashboard/EmergencyCard'
@@ -165,6 +166,14 @@ export function DashboardPage() {
         </ul>
       )}
       <Disclaimer text={family.data?.disclaimer} />
+
+      {/* Floating "Ask EcoHealth" button (above the mobile tab bar). */}
+      <Link
+        to="/chat"
+        className="fixed right-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-20 inline-flex min-h-12 items-center gap-2 rounded-pill bg-brand px-5 text-sm font-bold text-white shadow-raised hover:bg-brand-hover lg:right-8 lg:bottom-8"
+      >
+        <MessageCircle aria-hidden="true" size={18} /> Ask EcoHealth
+      </Link>
     </div>
   )
 }
