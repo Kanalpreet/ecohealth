@@ -10,7 +10,7 @@ import { EmptyState } from '../components/ui/EmptyState'
 import { ErrorState } from '../components/ui/ErrorState'
 import { Skeleton } from '../components/ui/Skeleton'
 import { useAuth } from '../hooks/useAuth'
-import { useAdviceToday, useRefreshAdvice } from '../hooks/useAdvice'
+import { useLiveAdviceToday } from '../hooks/useAdvice'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useAllRoutines, useMembers } from '../hooks/useFamily'
 import { useFamilyRisk, useMemberRisk } from '../hooks/useRisk'
@@ -64,8 +64,8 @@ export function DashboardPage() {
   const firstId = family.data?.members?.[0]?.member_id
   const env = useMemberRisk(firstId, { enabled: Boolean(firstId) })
   // AI advice needs a home and at least one member (else 409/404): ask only once risk loaded.
-  const advice = useAdviceToday({ enabled: Boolean(firstId) })
-  const refreshAdvice = useRefreshAdvice()
+  // A live agent run is shown while it is made (falls back to plain advice without agents).
+  const advice = useLiveAdviceToday({ enabled: Boolean(firstId) })
 
   const timezone = family.data?.timezone || user?.timezone || 'Asia/Kolkata'
   const cards = family.data?.members || []
@@ -153,7 +153,7 @@ export function DashboardPage() {
         )}
       </section>
 
-      {cards.length > 0 && <AdviceCard query={advice} members={memberList} refresh={refreshAdvice} />}
+      {cards.length > 0 && <AdviceCard query={advice.query} members={memberList} refresh={advice.refresh} agentRun={advice.agentRun} />}
 
       {userHome(user) && <EmergencyCard />}
 
