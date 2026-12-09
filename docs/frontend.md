@@ -375,7 +375,9 @@ All backend calls go through `services/api.js`; server data uses TanStack Query
 ### Onboarding (`/onboarding`)
 - **Steps:** Account (done) → About you (the user's own "self" member: age, conditions,
   other health information, routines) → Add family members (optional) → Home area.
-  If the self member doesn't exist (older backend), About you shows a short note and continues.
+  About you always shows the form (name prefilled). With an `is_self` member it edits it (PATCH);
+  without one, Continue creates it (POST /members with relation "self") and shows the server's
+  error message if that fails.
 - **Home area** (`components/map/LocationPicker.jsx`, also used in Settings):
   - "Use my current location": browser geolocation, requested only on click.
   - Place search: `components/ui/PlaceSearch.jsx` (see "Health profiles" below).
@@ -790,3 +792,35 @@ trip legs, emergency). Every new endpoint degrades to a short friendly message o
   nearest hospitals (distance, Call button when a phone is known) and the user's contacts.
   Settings → **Emergency contacts**: up to 3 `{ name, phone }`, saved with
   `PATCH /me { emergency_contacts }`.
+
+### Making the AI visible (Phase 2)
+Agent endpoints: `POST /agent/advice/today`, `POST /agent/trips/{id}/advice` -> `{ run_id, cached }`,
+`GET /agent/runs/{id}/stream` (Server-Sent Events), `GET /agent/runs/{id}`, `GET /agent/runs?limit=`.
+If they answer 404, every screen falls back to the plain advice endpoints (no panel, no crash).
+
+- **Live agent panel** (`components/agent/AgentRunPanel.jsx`, `hooks/useAgent.js` `useAgentRun`):
+  - The run is started with the POST, then its trace is read with `fetch()` and a streamed body.
+    `api.streamAgentRun` parses the SSE messages itself, because EventSource can't send the
+    Authorization header.
+  - Each real event becomes one row: the agent's icon and colour (Supervisor, Environment,
+    Research, Activity Planner, Travel, Advisor, Safety; `lib/agents.js`), the event type,
+    the title and the duration. The Supervisor's plan is shown at the top, and reviews and
+    revisions are highlighted.
+  - On "done" the advice is loaded and the panel collapses to "Made by N agents in X s ·
+    View steps". Nothing is simulated.
+  - **When it runs:** on a Dashboard first load with no cached advice, on **Refresh**, and on
+    the Trip page's **Get trip advice** button. Trip advice is now loaded only on that click.
+  - The hooks are `useLiveAdviceToday` and `useLiveTripAdvice` in `hooks/useAdvice.js`.
+- **"How EcoHealth decided"** (`components/advice/DecisionDetails.jsx`, a `<details>` in each
+  advice card): it shows `advice.explanation`:
+  - measurements with their source and "updated X min ago", plus data freshness;
+  - each person's risk factors;
+  - evidence tagged Measured / Forecast / Guidance, with source links;
+  - uncertainty notes;
+  - a link to the run's steps.
+- **Best time:** "Best time today: 7–9 AM · reason" from `best_time`, and "Avoid: …" when the
+  card has `avoid` (same `{ start, end, reason }` shape; shown only if the backend sends it).
+- **AI Activity Center** (`pages/app/AiActivityPage.jsx`, `/ai-activity` and `/ai-activity/:runId`):
+  - The list shows recent runs: kind, status, the agents used (icons), time, duration and tokens.
+  - A run's page shows its plan and full event timeline.
+  - Navigation: in the sidebar, and on mobile as an icon next to Settings.
