@@ -593,3 +593,94 @@ export function getTripAdvice(tripId) {
 export function sendAdviceFeedback(adviceId, useful) {
   return request(`/advice/${encodeURIComponent(adviceId)}/feedback`, { method: 'POST', body: { useful } })
 }
+
+// ---------------------------------------------------------------------------
+// AI agent runs (the multi-agent trace behind advice). A run is started with a POST, then its
+// events are streamed as Server-Sent Events. EventSource can't send the Authorization header,
+// so the stream is read with fetch() and parsed here.
+//
+// Trace event: { seq, ts, agent, type: "plan"|"tool_call"|"tool_result"|"handoff"|"review"|
+//                "revise"|"final"|"error", title, detail, duration_ms }
+// Final message: { status: "done"|"fallback"|"failed" }
+// ---------------------------------------------------------------------------
+
+/** POST /agent/advice/today -> { run_id, cached? } (cached = today's advice already exists). */
+export function startAdviceRun() {
+  return request('/agent/advice/today', { method: 'POST' })
+}
+
+/** POST /agent/trips/{id}/advice -> { run_id, cached? }. */
+export function startTripAdviceRun(tripId) {
+  return request(`/agent/trips/${encodeURIComponent(tripId)}/advice`, { method: 'POST' })
+}
+
+/**
+ * GET /agent/runs/{id} -> { id, kind, status, plan, agents_used, tokens_total, started_at,
+ *   finished_at, events: TraceEvent[] }
+ */
+export function getAgentRun(runId) {
+  return request(`/agent/runs/${encodeURIComponent(runId)}`)
+}
+
+/** GET /agent/runs?limit= -> the latest runs (same shape as getAgentRun, events may be omitted). */
+export function listAgentRuns(limit = 20) {
+  return request(`/agent/runs?${new URLSearchParams({ limit: String(limit) })}`)
+}
+
+/** Parse one SSE block ("event: x\ndata: {...}") into { event, data }. */
+function parseSseBlock(block) {
+  let event = 'message'
+  const data = []
+  for (const line of block.split('\n')) {
+    if (line.startsWith(':')) continue // comment / keep-alive
+    const idx = line.indexOf(':')
+    const field = idx === -1 ? line : line.slice(0, idx)
+    const value = idx === -1 ? '' : line.slice(idx + 1).replace(/^ /, '')
+    if (field === 'event') event = value
+    else if (field === 'data') data.push(value)
+  }
+  if (!data.length) return null
+  try {
+    return { event, data: JSON.parse(data.join('\n')) }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * GET /agent/runs/{id}/stream (Server-Sent Events). Calls onEvent(traceEvent) for each event
+ * and resolves with the final { status } message (or { status: "done" } if the stream simply
+ * ends). Rejects with an ApiError on HTTP errors. Pass `signal` to stop listening.
+ */
+export async function streamAgentRun(runId, { onEvent, signal } = {}) {
+  const path = `/agent/runs/${encodeURIComponent(runId)}/stream`
+  let response = await send(path, { signal })
+  if (response.status === 401) {
+    await refreshSession()
+    response = await send(path, { signal })
+  }
+  if (!response.ok) throw await toApiError(response)
+  if (!response.body) throw new ApiError({ status: 0, code: ErrorCode.NETWORK, message: MESSAGES.network })
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true }).replace(/\r\n?/g, '\n')
+    let cut
+    while ((cut = buffer.indexOf('\n\n')) !== -1) {
+      const message = parseSseBlock(buffer.slice(0, cut))
+      buffer = buffer.slice(cut + 2)
+      if (!message) continue
+      const isFinal = message.event === 'done' || (message.data && !message.data.type && message.data.status)
+      if (isFinal) {
+        reader.cancel().catch(() => {})
+        return { status: message.data.status || 'done' }
+      }
+      onEvent?.(message.data)
+    }
+  }
+  return { status: 'done' }
+}
