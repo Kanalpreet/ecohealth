@@ -6,7 +6,8 @@ reach another user's data: the LLM passes only labels ("Member 1"), a stop posit
 search query, and the tool resolves them inside this context. An unknown label or stop
 is an error message to the model, never a database lookup.
 
-Tool results are artifacts for our code too (measurements, safe hours, passages), so
+Tool results are artifacts for our code too (measurements, safe hours, passages, web
+results, calendar suggestions), so
 the advice and its explanation are built from what the tools really returned.
 """
 
@@ -40,9 +41,23 @@ class ToolContext:
     plan: Any = None  # TripPlan
     measurements: dict[str, dict] = field(default_factory=dict)  # place -> current conditions
     forecast_checked: set[str] = field(default_factory=set)
+    forecasts: dict[str, list[dict]] = field(default_factory=dict)  # place key -> hourly points (chat number checks)
     risk: dict[str, dict] = field(default_factory=dict)  # label -> calculate_risk result
     profiles: set[str] = field(default_factory=set)
     safe_hours: dict[str, dict] = field(default_factory=dict)  # label -> find_safe_hours result
     hospitals: dict[str, dict] = field(default_factory=dict)  # place -> summary
     passages: dict[str, KnowledgeResult] = field(default_factory=dict)  # card id -> passage
     searches: int = 0
+    # ---- Phase 3 (chat) ----
+    # chat=True: a chat run. kind stays "daily" (home context); `trip` may also be set (the
+    # user's current or next trip) so the Travel agent can answer trip questions.
+    chat: bool = False
+    web_search: Any = None  # async (query) -> list[dict]; None = web search not offered
+    web_budget: int = 0  # real searches this run may still make (per-user daily limit)
+    web_results: list[dict] = field(default_factory=list)  # {title, url, snippet, published_date}
+    calendar: list[dict] = field(default_factory=list)  # suggested events (labels, local times)
+    # Chat token limits: at most max_tool_calls agent-chosen tool calls per run (None = no cap),
+    # and find_safe_hours only for the labels the question names (empty = any label).
+    max_tool_calls: int | None = None
+    tool_calls: int = 0
+    focus_labels: tuple[str, ...] = ()

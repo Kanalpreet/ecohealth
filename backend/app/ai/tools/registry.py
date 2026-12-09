@@ -19,7 +19,7 @@ from datetime import timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from app.ai.context import (
     APPROVED_CONDITIONS,
@@ -86,10 +86,19 @@ class StopArgs(BaseModel):
 
 class SearchArgs(BaseModel):
     query: str = Field(min_length=3, max_length=200, description="Short English query, no names or places.")
-    topics: list[kcfg.Topic] | None = Field(default=None, max_length=4, description="Optional topic filter.")
-    conditions: list[kcfg.Condition] | None = Field(default=None, max_length=4,
-                                                    description="Optional: the member's conditions.")
+    # A single string is accepted too: models often send "topics": "heat", and Groq rejects a
+    # tool call whose arguments do not match the schema (the whole agent round would fail).
+    topics: list[kcfg.Topic] | kcfg.Topic | None = Field(default=None, description="Optional topic filter.")
+    conditions: list[kcfg.Condition] | kcfg.Condition | None = Field(default=None,
+                                                                     description="Optional: the member's conditions.")
     k: int = Field(default=3, ge=1, le=4, description="Number of passages.")
+
+    @field_validator("topics", "conditions")
+    @classmethod
+    def as_list(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [value]
+        return value[:4] if isinstance(value, list) else value
 
 
 # ---------------------------------------------------------------------------
@@ -105,8 +114,8 @@ def _stop(ctx: ToolContext, position: int | None):
     if ctx.trip is None:
         return None
     stops = ctx.trip.stops
-    if position is None:
-        return stops[0] if stops else None
+    if position is None:  # a chat context also has a home: no position = home there
+        return stops[0] if stops and ctx.kind == "trip" else None
     found = next((s for s in stops if s.position == position), None)
     if found is None:
         raise ToolError(f"unknown stop_position {position}; valid: {[s.position for s in stops]}")
@@ -169,7 +178,8 @@ async def get_current_conditions(ctx: ToolContext, args: PlaceArgs) -> ToolOutpu
     if values.get("uv_index") is not None:
         parts.append(f"UV {round(values['uv_index'])}")
     return ToolOutput(
-        {"place": place, "as_of": as_of.strftime("%Y-%m-%d %H:%M UTC"), "values": values, "data_quality": quality},
+        {"place": place, "as_of": as_of.astimezone(ZoneInfo(ctx.timezone)).strftime("%Y-%m-%d %H:%M local"),
+         "values": values, "data_quality": quality},
         ", ".join(parts) or "no current values available",
     )
 
@@ -196,6 +206,7 @@ async def get_hourly_forecast(ctx: ToolContext, args: ForecastArgs) -> ToolOutpu
             })
         t += timedelta(hours=step)
     ctx.forecast_checked.add(key)
+    ctx.forecasts[key] = points
     aqis = [p["aqi"] for p in points if p["aqi"] is not None]
     temps = [p["temp_c"] for p in points if p["temp_c"] is not None]
     summary = f"next {args.hours} h: " + "; ".join(filter(None, [
@@ -247,6 +258,8 @@ async def calculate_risk(ctx: ToolContext, args: LabelArgs) -> ToolOutput:
 async def find_safe_hours_tool(ctx: ToolContext, args: SafeHoursArgs) -> ToolOutput:
     if ctx.kind != "daily":
         raise ToolError("find_safe_hours is for daily advice at home only")
+    if ctx.focus_labels and args.label not in ctx.focus_labels:  # chat: only the member asked about
+        raise ToolError(f"only needed for {', '.join(ctx.focus_labels)} (the member the question is about)")
     m = _member(ctx, args.label)
     _, _, snap = await _snapshot(ctx, None)
     today = ctx.now.astimezone(ZoneInfo(ctx.timezone)).date()
@@ -291,6 +304,7 @@ async def get_trip_plan(ctx: ToolContext, args: NoArgs) -> ToolOutput:
     content = environment_summary(context)
     content["travellers"] = [t.model_dump(mode="json", exclude_none=True) for t in context.trip.travellers]
     content["acclimatisation_notes"] = context.trip.acclimatisation_notes[:3]
+    content["packing_checklist"] = list(plan.packing_checklist)  # the only allowed carry items in chat
     worst = max((t.score or 0 for t in plan.travellers), default=0)
     level = next((t.level for t in plan.travellers if (t.score or 0) == worst), None)
     summary = (f"{len(plan.stops)} stop(s), altitude risk {plan.altitude.risk_category}, "

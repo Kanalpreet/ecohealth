@@ -9,7 +9,8 @@ from typing import Literal
 
 import httpx
 
-ErrorKind = Literal["timeout", "rate_limit", "server", "auth", "tool_use_failed", "bad_request", "connection", "other"]
+ErrorKind = Literal["timeout", "rate_limit", "server", "auth", "tool_use_failed", "json_validate_failed",
+                   "bad_request", "connection", "other"]
 
 # Worth retrying on the SAME provider (transient). Everything else moves on at once.
 # tool_use_failed: Groq rejected the model's own tool call (none made, or invalid JSON). The
@@ -51,6 +52,8 @@ def _classify_one(exc: BaseException) -> ErrorKind:
             return "auth"
         if status == 400 and error_code(exc) == "tool_use_failed":
             return "tool_use_failed"
+        if status == 400 and error_code(exc) == "json_validate_failed":  # Groq: output broke the JSON schema
+            return "json_validate_failed"
         if status >= 400:
             return "bad_request"
     if "ratelimit" in name or "resourceexhausted" in name:

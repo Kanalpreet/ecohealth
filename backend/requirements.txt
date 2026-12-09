@@ -25,6 +25,7 @@ langchain-google-genai==4.5.3  # Gemini (second provider)
 langchain-ollama==1.2.0  # local Ollama (last fallback)
 langfuse==5.2.0  # optional tracing (LangChain callback)
 langgraph==1.2.25  # A3 multi-agent advice graph (StateGraph)
+langchain-tavily==0.2.18  # Phase 3: web_search tool (Tavily; optional key)
 
 # ---- Health knowledge base / local RAG (go A2, docs/ai.md section 11) ----
 fastembed==0.9.1  # local ONNX embeddings (bge-small-en-v1.5), no PyTorch

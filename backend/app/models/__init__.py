@@ -5,8 +5,10 @@ from app.models.advice import Advice
 from app.models.agent_run import AgentRun, AgentRunEvent
 from app.models.ai_usage import AiUsageDaily
 from app.models.alert import Alert, UserAlertSettings
+from app.models.chat import ChatConversation, ChatMessage
 from app.models.env_cache import EnvCache
 from app.models.family_member import FamilyMember
+from app.models.memory import UserMemory
 from app.models.refresh_token import RefreshToken
 from app.models.routine import Routine
 from app.models.trip import Trip, TripStop, trip_members
@@ -18,7 +20,10 @@ __all__ = [
     "AgentRunEvent",
     "AiUsageDaily",
     "Alert",
+    "ChatConversation",
+    "ChatMessage",
     "EnvCache", "FamilyMember", "RefreshToken", "Routine", "Trip", "TripStop", "User",
     "UserAlertSettings",
+    "UserMemory",
     "trip_members",
 ]
