@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Bell, BellRing, Clock, Database, Download, LogOut, Mail, MapPin, Pencil, Phone, Plus, Save, Trash2, TriangleAlert, User } from 'lucide-react'
+import { Bell, BellRing, Bookmark, Clock, Database, Download, LogOut, Mail, MapPin, Pencil, Phone, Plus, Save, Trash2, TriangleAlert, User } from 'lucide-react'
 import { LocationPicker } from '../../components/map/LocationPicker'
 import { SafeMap } from '../../components/map/SafeMap'
 import { Alert } from '../../components/ui/Alert'
@@ -15,7 +15,8 @@ import { Select } from '../../components/ui/Select'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { useAuth } from '../../hooks/useAuth'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
-import { useUpdateMe } from '../../hooks/useFamily'
+import { useMembers, useUpdateMe } from '../../hooks/useFamily'
+import { useCreateMemory, useDeleteMemory, useMemory } from '../../hooks/useChat'
 import { useAlertSettings, useUpdateAlertSettings } from '../../hooks/useTripsAlerts'
 import { useToast } from '../../hooks/useToast'
 import { applyServerErrors } from '../../lib/formErrors'
@@ -419,6 +420,91 @@ function EmergencyContactsSection({ user }) {
   )
 }
 
+/** "What EcoHealth remembers" (GET/POST/DELETE /memory): notes the assistant uses, per member or general. */
+function MemorySection() {
+  const { toast } = useToast()
+  const memory = useMemory()
+  const members = useMembers()
+  const add = useCreateMemory()
+  const remove = useDeleteMemory()
+  const [text, setText] = useState('')
+  const [memberId, setMemberId] = useState('')
+  const missing = memory.error?.status === 404 || memory.error?.status === 501
+  const items = memory.data || []
+
+  async function save(e) {
+    e.preventDefault()
+    if (!text.trim()) return
+    try {
+      await add.mutateAsync({ memberId: memberId || undefined, text: text.trim() })
+      setText('')
+      setMemberId('')
+      toast({ tone: 'success', title: 'Note saved' })
+    } catch (error) {
+      toast({ tone: 'error', title: "Couldn't save the note", description: error.message })
+    }
+  }
+
+  async function del(item) {
+    try {
+      await remove.mutateAsync(item.id)
+    } catch (error) {
+      toast({ tone: 'error', title: "Couldn't delete the note", description: error.message })
+    }
+  }
+
+  return (
+    <Section id="memory" icon={Bookmark} title="What EcoHealth remembers" description="Notes the assistant uses when it answers your questions. Delete anything you don't want it to know.">
+      {memory.isLoading && <Skeleton className="h-24 w-full" />}
+      {missing && <p className="text-sm text-muted">Memory isn&apos;t available yet. Please check back later.</p>}
+      {memory.isError && !missing && <p className="text-sm text-danger">Notes didn&apos;t load: {memory.error.message}</p>}
+      {memory.isSuccess && (
+        <div className="flex flex-col gap-4">
+          {items.length === 0 ? (
+            <p className="text-sm text-muted">Nothing saved yet.</p>
+          ) : (
+            <ul className="flex flex-col divide-y divide-line">
+              {items.map((item) => (
+                <li key={item.id} className="flex items-start gap-3 py-2.5">
+                  <div className="min-w-0 flex-1 text-sm">
+                    <p className="text-ink">
+                      {item.member_name && <span className="font-semibold">{item.member_name}: </span>}
+                      {item.text}
+                    </p>
+                    {item.source && <p className="text-xs text-muted">From {item.source === 'chat' ? 'a chat' : item.source}</p>}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => del(item)}
+                    disabled={remove.isPending}
+                    aria-label={`Delete note: ${item.text}`}
+                    className="flex size-11 shrink-0 items-center justify-center rounded-control text-muted hover:bg-subtle hover:text-danger"
+                  >
+                    <Trash2 aria-hidden="true" size={15} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <form onSubmit={save} className="flex flex-col gap-3 rounded-card bg-subtle p-3 ring-1 ring-line ring-inset">
+            <p className="text-sm font-semibold text-ink">Add a note</p>
+            <Select
+              label="About (optional)"
+              value={memberId}
+              onChange={(e) => setMemberId(e.target.value)}
+              options={[{ value: '', label: 'The whole family' }, ...(members.data || []).map((m) => ({ value: m.id, label: m.name }))]}
+            />
+            <Input label="Note" value={text} maxLength={300} placeholder="e.g. Papa walks at 6 AM" onChange={(e) => setText(e.target.value)} />
+            <Button type="submit" icon={Plus} loading={add.isPending} disabled={!text.trim()} className="self-end">
+              Add note
+            </Button>
+          </form>
+        </div>
+      )}
+    </Section>
+  )
+}
+
 export function SettingsPage() {
   useDocumentTitle('Settings')
   const { user, logout } = useAuth()
@@ -434,6 +520,7 @@ export function SettingsPage() {
         <HomeAreaSection user={user} />
         <AlertsSection />
         <EmergencyContactsSection user={user} />
+        <MemorySection />
         <DataSection />
       </div>
       <DangerSection />
