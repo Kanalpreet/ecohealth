@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { ArrowLeft, ArrowRight, ArrowUpFromDot, CalendarDays, Check, ExternalLink, Hospital, Info, ListChecks, MapPin, Pencil, Phone, Plane, Route, Thermometer, Trash2, TriangleAlert, Users, Wind } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ArrowUpFromDot, CalendarDays, Check, ExternalLink, Hospital, Info, ListChecks, MapPin, Pencil, Phone, Lightbulb, Plane, Route, Sparkles, Thermometer, Trash2, TriangleAlert, Users, Wind } from 'lucide-react'
 import { AdviceCard } from '../../components/advice/AdviceCard'
 import { MapErrorBoundary } from '../../components/map/SafeMap'
 import { Button } from '../../components/ui/Button'
@@ -9,7 +9,7 @@ import { ConfirmDialog } from '../../components/ui/Modal'
 import { RiskBadge } from '../../components/ui/RiskBadge'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { Spinner } from '../../components/ui/Spinner'
-import { useTripAdvice } from '../../hooks/useAdvice'
+import { useLiveTripAdvice } from '../../hooks/useAdvice'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useMembers } from '../../hooks/useFamily'
 import { useNow } from '../../hooks/useRisk'
@@ -124,7 +124,7 @@ export function TripDetailPage() {
   const members = useMembers()
   const trip = useTrip(tripId)
   const plan = useTripPlan(tripId)
-  const advice = useTripAdvice(tripId)
+  const advice = useLiveTripAdvice(tripId)
   const m = useTripMutations()
   const [confirm, setConfirm] = useState(false)
   useDocumentTitle(trip.data?.name || 'Trip')
@@ -220,7 +220,19 @@ export function TripDetailPage() {
           {plan.isError && <ErrorState title="The trip health plan didn't load" error={plan.error} onRetry={() => plan.refetch()} />}
           {plan.isSuccess && !p && <p className="text-sm text-muted">No health plan is available for this trip yet.</p>}
 
-          <AdviceCard query={advice} members={members.data} title="Trip advice" loadingText="Preparing advice for this trip…" />
+          {advice.requested || advice.agentRun ? (
+            <AdviceCard query={advice.query} members={members.data} agentRun={advice.agentRun} title="Trip advice" loadingText="Preparing advice for this trip…" />
+          ) : (
+            <Card title="Trip advice" icon={Lightbulb}>
+              <p className="text-sm text-muted">
+                Our AI agents check the weather, air and altitude for each stop and write advice for every traveller. It can
+                take 10–20 seconds; you can watch each step.
+              </p>
+              <Button icon={Sparkles} onClick={advice.request} className="mt-4">
+                Get trip advice
+              </Button>
+            </Card>
+          )}
 
           {p && (
             <>

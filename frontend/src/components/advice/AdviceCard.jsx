@@ -1,9 +1,12 @@
 import { useId, useState } from 'react'
-import { BookOpen, Check, ExternalLink, Info, Lightbulb, RefreshCw, ThumbsDown, ThumbsUp, X } from 'lucide-react'
+import { BookOpen, Check, Clock, ExternalLink, Info, Lightbulb, RefreshCw, ThumbsDown, ThumbsUp, X } from 'lucide-react'
 import { useAdviceFeedback } from '../../hooks/useAdvice'
 import { useToast } from '../../hooks/useToast'
+import { formatClockRange } from '../../lib/agents'
 import { cn } from '../../lib/cn'
 import { factorLabel } from '../../lib/riskFormat'
+import { AgentRunPanel } from '../agent/AgentRunPanel'
+import { DecisionDetails } from './DecisionDetails'
 import { ErrorState } from '../ui/ErrorState'
 import { RiskBadge } from '../ui/RiskBadge'
 import { Skeleton } from '../ui/Skeleton'
@@ -66,7 +69,28 @@ function AdviceList({ title, items, icon: Icon, iconClass }) {
   )
 }
 
-/** One family member / traveller: name, level, Do / Don't lists (or plain actions), why, sources. */
+/** Time windows (best_time / avoid: [{ start, end, reason }]) as "Best time today: 7–9 AM". */
+function TimeWindows({ label, windows, tone }) {
+  const list = (Array.isArray(windows) ? windows : windows ? [windows] : []).filter((w) => formatClockRange(w.start, w.end))
+  if (!list.length) return null
+  return (
+    <div className={cn('flex items-start gap-2 rounded-control px-3 py-2 text-sm', tone === 'avoid' ? 'bg-danger-soft text-danger' : 'bg-success-soft text-success')}>
+      <Clock aria-hidden="true" size={16} className="mt-0.5 shrink-0" />
+      <div>
+        {list.map((w, i) => (
+          <p key={i}>
+            <span className="font-bold">
+              {label}: {formatClockRange(w.start, w.end)}
+            </span>
+            {w.reason && <span className="text-ink"> · {w.reason}</span>}
+          </p>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** One family member / traveller: name, level, best time, Do / Don't lists (or actions), why, sources. */
 function MemberAdvice({ card, name }) {
   return (
     <li className="flex flex-col gap-3 rounded-card bg-subtle p-4 ring-1 ring-line ring-inset">
@@ -75,6 +99,9 @@ function MemberAdvice({ card, name }) {
         <RiskBadge level={card.level} score={card.score} size="sm" />
       </div>
       {card.top_factors?.length > 0 && <p className="text-xs text-muted">Main factors: {card.top_factors.map(factorLabel).join(', ')}</p>}
+
+      <TimeWindows label="Best time today" windows={card.best_time} />
+      <TimeWindows label="Avoid" windows={card.avoid} tone="avoid" />
 
       {card.dos?.length || card.donts?.length ? (
         <div className="grid gap-3 sm:grid-cols-2">
@@ -133,12 +160,14 @@ function MemberAdvice({ card, name }) {
  * disclaimer is always shown.
  *
  * Props: `query` (the useQuery result), `members` (for names; falls back to the relation
- * label), `title`, `loadingText`, and optionally `refresh` (a useRefreshAdvice mutation).
+ * label), `title`, `loadingText`, optionally `refresh` ({ mutate, isPending, error }) and
+ * `agentRun` (from useAgentRun: shows the live agent panel while the advice is being made).
  */
-export function AdviceCard({ query, members, title = "Today's advice", loadingText, refresh }) {
+export function AdviceCard({ query, members, title = "Today's advice", loadingText, refresh, agentRun }) {
   const titleId = useId()
   const advice = query.data
-  const refreshing = refresh?.isPending
+  const agentLive = agentRun && (agentRun.status === 'starting' || agentRun.status === 'streaming')
+  const refreshing = refresh?.isPending || agentLive
   const refreshError = refresh?.error
   const nameOf = (card) => (members || []).find((m) => m.id === card.member_id)?.name || card.relation
 
@@ -165,10 +194,15 @@ export function AdviceCard({ query, members, title = "Today's advice", loadingTe
         )}
       </div>
 
-      {refreshing && (
+      {refresh?.isPending && !agentRun && (
         <p role="status" className="mt-3 text-sm text-muted">
           Writing fresh advice for your family. This can take 10–20 seconds.
         </p>
+      )}
+      {agentRun && (
+        <div className="mt-4">
+          <AgentRunPanel run={agentRun} />
+        </div>
       )}
       {refreshError && !refreshing && (
         <p role="alert" className="mt-3 flex items-start gap-2 rounded-control bg-risk-moderate p-3 text-sm text-risk-moderate-ink">
@@ -177,7 +211,7 @@ export function AdviceCard({ query, members, title = "Today's advice", loadingTe
         </p>
       )}
 
-      {query.isLoading && (
+      {query.isLoading && !agentLive && (
         <div className="mt-4 flex flex-col gap-4">
           <div role="status" className="flex items-start gap-3 rounded-control bg-brand-soft p-4 text-sm text-brand-hover">
             <Spinner label="Loading advice" size={18} className="text-brand-hover" />
@@ -219,6 +253,8 @@ export function AdviceCard({ query, members, title = "Today's advice", loadingTe
               ))}
             </ul>
           )}
+
+          <DecisionDetails explanation={advice.explanation} runId={advice.run_id} members={members} />
 
           {/* A refresh keeps the id but clears feedback on the backend, so reset on generated_at too. */}
           {advice.id && <AdviceFeedback key={`${advice.id}-${advice.generated_at}`} adviceId={advice.id} />}

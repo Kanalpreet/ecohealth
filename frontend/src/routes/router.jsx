@@ -78,6 +78,8 @@ export const router = createBrowserRouter([
                   { path: 'trips/:tripId', lazy: lazyPage(() => import('../pages/app/TripDetailPage'), 'TripDetailPage') },
                   { path: 'trips/:tripId/edit', lazy: lazyPage(() => import('../pages/app/TripFormPage'), 'TripFormPage') },
                   { path: 'alerts', lazy: lazyPage(() => import('../pages/app/AlertsPage'), 'AlertsPage') },
+                  { path: 'ai-activity', lazy: lazyPage(() => import('../pages/app/AiActivityPage'), 'AiActivityPage') },
+                  { path: 'ai-activity/:runId', lazy: lazyPage(() => import('../pages/app/AiActivityPage'), 'AiRunPage') },
                 ],
               },
             ],
