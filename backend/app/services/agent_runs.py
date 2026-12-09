@@ -137,7 +137,8 @@ def event_view(event: AgentRunEvent, names: dict[str, str]) -> dict[str, Any]:
 def _plan_view(plan: dict, names: dict[str, str]) -> dict:
     if not plan:
         return {}
-    return {"reasoning": map_labels(plan.get("reasoning"), names),
+    return {**({"intent": plan["intent"]} if plan.get("intent") else {}),
+            "reasoning": map_labels(plan.get("reasoning"), names),
             "steps": [{"agent": s.get("agent"), "why": map_labels(s.get("why"), names)} for s in plan.get("steps", [])]}
 
 
