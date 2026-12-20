@@ -65,6 +65,9 @@ app.add_middleware(
     allow_credentials=True,  # the refresh-token cookie
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+    # A frontend on another origin can only read these response headers if they are exposed:
+    # the request id (error references) and Retry-After (429 messages).
+    expose_headers=["X-Request-ID", "Retry-After"],
 )
 app.include_router(health_router)
 app.include_router(auth_router)

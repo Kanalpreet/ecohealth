@@ -19,7 +19,7 @@ directly. The settings are built once and then reused.
 | Key | Type | Default | Secret |
 |---|---|---|---|
 | `APP_NAME` | str | `EcoHealth API` | No |
-| `APP_ENV` | `development` / `test` / `production` | `development` | No |
+| `APP_ENV` (alias `ENVIRONMENT`) | `development` / `test` / `production`; `production` forces the refresh cookie to `SameSite=None; Secure` | `development` | No |
 | `DEBUG` | bool | `false` | No |
 | `DATABASE_URL` | SecretStr (required) | none | **Yes** |
 
@@ -73,6 +73,17 @@ Blank keys count as "not set". Other settings (environment cache, auth) are list
 Key names are case-insensitive. `DATABASE_URL` must start with
 `postgresql+psycopg://` (the SQLAlchemy dialect for the Psycopg 3 driver) and
 should point to the Supabase **Session Pooler** on port 5432.
+
+## Deploying (Render backend + Vercel frontend)
+
+- Build command (repo root): `bash scripts/render_build.sh` installs `backend/requirements.txt` and
+  rebuilds the knowledge index and embedding model into `backend/.knowledge/` (`--force`). Render's
+  free tier loses runtime disk writes on restart; files made by the build ship with the deploy.
+- Start command: `cd backend && uvicorn main:app --host 0.0.0.0 --port $PORT` (Render sets `PORT`).
+- Health check path: `/health/db` (no auth). Python: `.python-version` (3.12).
+- Env vars: `APP_ENV=production`, `CORS_ORIGINS=<exact Vercel URL>`, `REFRESH_COOKIE_PATH=/auth`
+  (the frontend calls the backend directly), plus `DATABASE_URL`, `JWT_SECRET_KEY` and the API keys.
+- Frontend (Vercel): `VITE_API_BASE_URL=<Render URL>`; see [frontend.md](frontend.md) §2 and §11.
 
 ## Secret handling
 

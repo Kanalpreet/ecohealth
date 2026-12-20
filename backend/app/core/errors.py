@@ -78,6 +78,40 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
     )
 
 
+class UnhandledErrorMiddleware:
+    """Turns an unexpected exception into the JSON 500 above INSIDE the middleware stack.
+
+    FastAPI runs an `Exception` handler in its outermost layer, outside CORSMiddleware, so a
+    cross-origin frontend would get a 500 without CORS headers: the browser hides it and shows
+    a network error. Caught here (inside CORS), the 500 gets CORS and request-id headers.
+    If the response had already started (e.g. a stream), the exception is re-raised as before.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        started = False
+
+        async def send_tracking(message: Message) -> None:
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_tracking)
+        except Exception as exc:
+            if started:
+                raise
+            response = await unhandled_exception_handler(Request(scope), exc)
+            await response(scope, receive, send)
+
+
 def safe_validation_errors(errors: list[dict]) -> list[dict]:
     """Keep only location, message and type: never `input` (could be a password), `ctx` or `url`."""
     return [
@@ -101,6 +135,9 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 
 
 def install_error_handling(app: FastAPI) -> None:
+    # Call before adding CORSMiddleware: the middleware added last runs outermost, so the order
+    # is CORS -> RequestId -> UnhandledError -> routes.
+    app.add_middleware(UnhandledErrorMiddleware)
     app.add_middleware(RequestIdMiddleware)
     app.add_exception_handler(RequestValidationError, validation_exception_handler)
-    app.add_exception_handler(Exception, unhandled_exception_handler)
+    app.add_exception_handler(Exception, unhandled_exception_handler)  # last resort (outside CORS)

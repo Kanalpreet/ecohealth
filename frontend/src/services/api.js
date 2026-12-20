@@ -1,10 +1,12 @@
 /**
  * The ONE place the frontend talks to the backend (docs/frontend.md §2-4).
  *
- * - Every URL is same-origin and starts with /api (Vite proxy in dev, Vercel rewrite
- *   in production). The backend address never appears in browser code.
+ * - Every URL starts with API_BASE: VITE_API_BASE_URL (the full backend URL, set at BUILD time
+ *   on Vercel, e.g. https://ecohealth-api.onrender.com) or, when unset, same-origin /api
+ *   (the Vite dev proxy). Cross-origin calls send cookies (credentials: "include").
  * - The access token lives only in this module's memory (never localStorage).
- *   The refresh token is an httpOnly cookie the browser sends to /api/auth/*.
+ *   The refresh token is an httpOnly cookie the browser sends to {API_BASE}/auth/*
+ *   (backend REFRESH_COOKIE_PATH: /auth when calling the backend directly, /api/auth via a proxy).
  * - A 401 on an authenticated call triggers ONE refresh, then ONE retry.
  *   Concurrent 401s share the same refresh call (refresh tokens rotate; two
  *   parallel refreshes would look like token theft and revoke the session).
@@ -14,7 +16,10 @@
  * Times are ISO 8601 strings in UTC unless a field says *_local.
  */
 
-const API_BASE = '/api'
+// Read at build time. A trailing slash is dropped so `${API_BASE}/auth/login` stays valid.
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api').trim().replace(/\/+$/, '')
+// A full URL means another origin: the browser only sends/stores the refresh cookie with "include".
+const CREDENTIALS = /^https?:\/\//i.test(API_BASE) ? 'include' : 'same-origin'
 
 let accessToken = null
 let refreshPromise = null
@@ -162,7 +167,7 @@ async function send(path, { method = 'GET', body, auth = true, signal } = {}) {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
-      credentials: 'same-origin', // the refresh cookie (same origin via the /api proxy)
+      credentials: CREDENTIALS, // the refresh cookie (cross-origin backend: "include")
       signal,
     })
   } catch (error) {
@@ -206,7 +211,7 @@ async function request(path, options = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// Auth  (/auth/*; the refresh cookie has Path=/api/auth and is httpOnly)
+// Auth  (/auth/*; the refresh cookie is httpOnly, Path = backend REFRESH_COOKIE_PATH)
 // ---------------------------------------------------------------------------
 
 /**
@@ -634,7 +639,7 @@ export async function streamRun(runId, { onEvent, signal } = {}) {
     const headers = { Accept: 'text/event-stream' }
     if (accessToken) headers.Authorization = `Bearer ${accessToken}`
     try {
-      return await fetch(path, { headers, credentials: 'same-origin', signal, cache: 'no-store' })
+      return await fetch(path, { headers, credentials: CREDENTIALS, signal, cache: 'no-store' })
     } catch (error) {
       if (error?.name === 'AbortError') throw error
       throw new ApiError({ status: 0, code: ErrorCode.NETWORK, message: MESSAGES.network })

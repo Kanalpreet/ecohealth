@@ -29,15 +29,15 @@ def set_refresh_cookie(response: Response, token: str, settings: SettingsDep) ->
         max_age=settings.refresh_token_expire_days * 24 * 3600,
         path=settings.refresh_cookie_path,
         httponly=True,  # not readable from JavaScript
-        secure=settings.refresh_cookie_secure,
-        samesite=settings.refresh_cookie_samesite,
+        secure=settings.cookie_secure,  # production: always Secure
+        samesite=settings.cookie_samesite,  # production: None (frontend on another domain)
     )
 
 
 def clear_refresh_cookie(response: Response, settings: SettingsDep) -> None:
     response.delete_cookie(
         key=REFRESH_COOKIE, path=settings.refresh_cookie_path, httponly=True,
-        secure=settings.refresh_cookie_secure, samesite=settings.refresh_cookie_samesite,
+        secure=settings.cookie_secure, samesite=settings.cookie_samesite,
     )
 
 

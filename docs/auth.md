@@ -131,11 +131,11 @@ emails exist. (Registration does reveal an existing email with 409: accepted for
 | `JWT_SECRET_KEY` | none (required for auth) | ≥ 32 random characters; never commit |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | 30 | access token lifetime |
 | `REFRESH_TOKEN_EXPIRE_DAYS` | 7 | refresh token lifetime |
-| `REFRESH_COOKIE_SECURE` | false | set **true** in production (HTTPS) |
-| `REFRESH_COOKIE_SAMESITE` | lax | `lax`, `strict` or `none` (`none` requires Secure) |
-| `REFRESH_COOKIE_PATH` | `/api/auth` | the auth path **as the browser sees it**. The frontend calls `/api/auth/...` through its same-origin proxy, which strips `/api` (docs/frontend.md). Set `/auth` only when calling the backend directly (e.g. Swagger at `:8000/docs`); the test client does this |
+| `REFRESH_COOKIE_SECURE` | false | development only: `APP_ENV=production` (or `ENVIRONMENT=production`) always sends the cookie with `Secure` |
+| `REFRESH_COOKIE_SAMESITE` | lax | development only (`lax`, `strict` or `none`); production always uses `SameSite=None` so a frontend on another domain keeps the session |
+| `REFRESH_COOKIE_PATH` | `/api/auth` | the auth path **as the browser sees it**. In development the frontend calls `/api/auth/...` through the Vite proxy, which strips `/api` (docs/frontend.md). Set **`/auth`** when the browser calls the backend directly: production with `VITE_API_BASE_URL` (Vercel → Render), Swagger at `:8000/docs`, the test client |
 | `TRUSTED_PROXIES` | `localhost` | comma-separated IPs/CIDR ranges (`localhost` = 127.0.0.1 and ::1) whose `X-Forwarded-For` is believed for the per-IP login limit; empty = never |
-| `CORS_ORIGINS` | `http://localhost:3000` | comma-separated allowed browser origins |
+| `CORS_ORIGINS` | `http://localhost:3000` | comma-separated **exact** browser origins (`https://your-app.vercel.app`); `*` and origins without `http(s)://` are rejected at startup (credentials are allowed, and browsers refuse `*` with credentials) |
 | `LOGIN_MAX_FAILURES_PER_EMAIL` / `LOGIN_MAX_ATTEMPTS_PER_IP` / `LOGIN_WINDOW_MINUTES` | 5 / 20 / 15 | rate limiting |
 
 Generate a secret: `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
