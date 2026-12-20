@@ -5,8 +5,6 @@ data, a personalised and deterministic risk engine, and AI-assisted guidance to 
 clear, day-to-day awareness of how air pollution, heat, cold, UV and altitude may affect each
 member — at home and when travelling.
 
-Final-year B.Tech project.
-
 | | |
 |---|---|
 | **Live app** | `https://<your-app>.vercel.app` (frontend, Vercel) |
