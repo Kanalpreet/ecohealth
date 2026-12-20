@@ -113,6 +113,7 @@ Specialists:
 - activity_planner: profiles, risk engine results, best hours to go out, routine checks.
 - research: approved health sources (needed for EVERY intent except out_of_scope).
 - travel: the Trip Health Plan and hospitals (only if "trip_available" is true).
+For trip_question add activity_planner ONLY if the question is about timing (when / what time).
 Examples: "Can Father walk now?" -> environment, activity_planner, research.
 "Why is Sister's risk high?" -> environment, research. "What to carry on our trek?" -> travel, research.
 A web news search (if any) is already done: its titles are in web_results_found.
@@ -141,7 +142,9 @@ best_hours are local times (never quote UTC times).
 - memory_suggestions: at most 2, ONLY if the user just told you a preference, routine or
   habit worth remembering (e.g. "walks at 6 AM", "prefers indoor exercise"); never health
   conditions. label = the person's label or null. Usually leave it empty.
-- If data is missing, say so briefly. No diagnosis, no medicine names except "inhaler", no doses."""
+- If data is missing, say so briefly. No diagnosis, no medicine names except "inhaler", no doses.
+- Write for the family, not about our system: never mention specialists, specialist notes,
+  tool results, passages, best_hours, agents or field names. State the facts directly."""
 
 CHAT_WRITER_SHORT: Final = """SHORT ANSWER: 2-3 short sentences only, at most 2 source_ids, no memory_suggestions."""
 

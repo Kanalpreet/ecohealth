@@ -93,6 +93,32 @@ def needs_news(question: str) -> bool:
     return bool(NEWS_PATTERN.search(question))
 
 
+# Trip questions get the Activity Planner only when they ask about timing (decided in code).
+TIMING_PATTERN = re.compile(
+    r"\b(when|what time|which time|timing|best time|good time|safe time|hours?|morning|afternoon|evening|"
+    r"tonight|today|tomorrow|now|schedule|o'?clock|\d{1,2} ?(am|pm))\b", re.IGNORECASE)
+
+# Internal names of the agent pipeline must never reach the user.
+INTERNAL_WORDING = re.compile(
+    r"\b(specialist(s|'s)? notes?|tool results?|best_hours|packing_checklist|web_result_ids|"
+    r"source_ids?|the passages?|activity planner|research agent|environment agent|supervisor|"
+    r"assistant writer|safety (&|and) verification)\b", re.IGNORECASE)
+_INTERNAL_LEADS = re.compile(
+    r"\b(according to|based on|from|per|as (shown|noted|listed) in) (the )?(specialist(s|'s)? notes?|tool results?|"
+    r"passages?|best_hours|research agent|activity planner)\s*,?\s*", re.IGNORECASE)
+
+
+def is_timing_question(question: str) -> bool:
+    return bool(TIMING_PATTERN.search(question))
+
+
+def clean_internal_wording(answer: str) -> str:
+    """Safety net after review: drop lead-ins such as 'According to the specialist notes, '."""
+    cleaned = _INTERNAL_LEADS.sub("", answer)
+    # Re-capitalise a sentence whose lead-in was removed.
+    return re.sub(r"(^|[.!?]\s+)([a-z])", lambda m: m.group(1) + m.group(2).upper(), cleaned)
+
+
 def focus_labels(question: str, labels: list[str]) -> tuple[str, ...]:
     """The member labels the (pseudonymised) question names, e.g. ("Father",)."""
     return tuple(lbl for lbl in labels if re.search(rf"(?<!\w){re.escape(lbl)}(?!\w)", question, re.IGNORECASE))
@@ -257,6 +283,11 @@ def make_chat_supervisor(deps: RunDeps):
                     "fallback_reason": _reason(exc)}
         plan = result.value
         steps = [{"agent": s.agent, "why": s.why} for s in plan.steps]
+        if plan.intent == "trip_question" and not is_timing_question(state["question"]):
+            if any(s["agent"] == "activity_planner" for s in steps):
+                steps = [s for s in steps if s["agent"] != "activity_planner"]
+                await deps.recorder.emit("supervisor", "plan",
+                                         "Activity Planner not needed: the trip question is not about timing")
         took = int((time.perf_counter() - started) * 1000)
         if plan.intent == "out_of_scope":
             await deps.recorder.emit("supervisor", "plan", "intent: out of scope (polite redirect, no agents)",
@@ -402,6 +433,9 @@ def answer_problems(answer: str, ctx: ToolContext) -> list[str]:
     m = _POSSESSIVE_CONDITION.search(answer)
     if m:
         out.append(f"do not say a person has a condition ('{m.group(0)}'); write 'people with ...' instead")
+    internal = INTERNAL_WORDING.search(answer)
+    if internal:
+        out.append(f"do not mention internal names ('{internal.group(0)}'); state the facts directly")
     if re.search(r"\bcalendar\b", answer, re.IGNORECASE) and not ctx.calendar:
         out.append("no calendar event was suggested: do not mention one")
     return out
@@ -532,7 +566,8 @@ def make_finish(deps: RunDeps):
         # Web links only for the results the writer marked as used (not every search hit).
         web = [ctx.web_results[i - 1] for i in dict.fromkeys(draft.web_result_ids) if 1 <= i <= len(ctx.web_results)]
         await deps.recorder.emit("system", "final", "answer ready: written by AI, approved by Safety & Verification")
-        return {"reply": {**base, "content": draft.answer, "status": "done", "sources": sources,
+        return {"reply": {**base, "content": clean_internal_wording(draft.answer), "status": "done",
+                          "sources": sources,
                           "web_sources": web, "calendar_suggestions": list(ctx.calendar),
                           "memory_suggestions": memory, "model": state.get("draft_model")}}
 
