@@ -140,6 +140,27 @@ class Settings(BaseSettings):
     web_search_daily_limit: int = Field(default=10, ge=0, le=100)  # per user per UTC day
     web_search_cache_minutes: int = Field(default=60, ge=1, le=24 * 60)
 
+    # ---- Phase 4: hourly alerts and web push, see docs/api-contract-phase4.md ----
+    # Shared secret for POST /internal/run-alerts (header X-Cron-Secret). Unset -> the endpoint is off (503).
+    alerts_cron_secret: SecretStr | None = None
+    alerts_max_per_user_day: int = Field(default=6, ge=0, le=50)
+    alerts_ai_daily_limit: int = Field(default=20, ge=0, le=200)  # AI-written sentences, all users, per UTC day
+    alerts_batch_size: int = Field(default=20, ge=1, le=200)  # users loaded per batch
+    # VAPID keys for browser web push (scripts/generate_vapid_keys.py). Unset -> no pushes are sent.
+    vapid_public_key: str | None = None
+    vapid_private_key: SecretStr | None = None
+    vapid_subject: str = "mailto:admin@example.com"
+
+    @field_validator("alerts_cron_secret", "vapid_private_key", mode="before")
+    @classmethod
+    def blank_secret_means_unset(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("vapid_public_key", mode="before")
+    @classmethod
+    def blank_public_key_means_unset(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
     # ---- Health knowledge base / RAG (go A2), see docs/ai.md section 11 ----
     # Relative paths are resolved against backend/. Both folders are gitignored.
     knowledge_cards_dir: Path = Path("knowledge/cards")

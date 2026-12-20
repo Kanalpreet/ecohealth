@@ -14,7 +14,8 @@ whether it was **useful**. Alerts are created only by the backend, never by clie
 
 | Field | Meaning |
 |---|---|
-| `type` | `air` (air quality), `weather` (heat, cold, temperature swings), `family` (daily brief, routines at risk), `travel` (trips) |
+| `type` | `air` (air quality), `weather` (heat, cold, temperature swings), `family` (daily brief, level rises), `travel` (trips), `routine` (a routine at risk, Phase 4) |
+| `action_url` | Phase 4: where the app opens the alert (same-site path, e.g. `/dashboard`), or `null` |
 | `level` | the risk engine's level names: `Low`, `Moderate`, `High`, `Very High`, `Dangerous` |
 | `title`, `body` | 1–120 and 1–1,000 characters; plain text, no medicine names or diagnoses |
 | `member_ids` | the family members it is about (own members only; empty = everyone) |
@@ -90,15 +91,15 @@ traveller's overall level is **High or above**, it creates ONE `travel` alert:
 not scheduled yet (backend go 12). `DELETE /me` removes all alerts and settings
 (cascade); `GET /me/export` contains them (DPDP).
 
-## The scheduler (backend go 12, not built yet)
+## The scheduler (Phase 4: built)
 
-A periodic job will, per user with a home location: build the family risk (the existing
-`/family/risk` logic), decide whether something is worth an alert (e.g. a member's level
-reaches High, a routine becomes unsafe, a big temperature drop, a trip starting soon),
-and call `create_alert()` with a dedupe key such as `family:<date>` or
-`air:<date>:<window>` so a re-run never repeats an alert. Delivery (daily brief email and
-browser web push, respecting the quiet hours in `User.timezone`) and calling
-`cleanup_old_alerts()` belong to that go.
+The hourly job `POST /internal/run-alerts` (GitHub Actions, minute 7 of every hour) checks
+every user with a home location: one snapshot per grid cell, the risk engine per member for
+the next 12 hours, deterministic rules (air turns bad / good again, heat, cold, member level
+rise, routine at risk), max 6 alerts per user per day, dedupe per rule + member + day part,
+web push outside quiet hours, and `cleanup_old_alerts()`. New alert type `routine`, new
+fields `action_url` and (internal) `ai_written`. Full contract:
+[api-contract-phase4.md](api-contract-phase4.md). The daily brief email is still not sent.
 
 ## Dev helper
 

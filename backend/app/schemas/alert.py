@@ -23,6 +23,7 @@ class AlertRead(ReadSchema):
     # additions to the contract
     trip_id: uuid.UUID | None
     useful: bool | None
+    action_url: str | None = None  # Phase 4
 
 
 class AlertPage(BaseModel):

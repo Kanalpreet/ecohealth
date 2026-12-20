@@ -56,6 +56,13 @@ Relative paths are resolved against `backend/`. Both `.knowledge/` folders are g
 | `KNOWLEDGE_EMBEDDING_MODEL` | str (a fastembed model name) | `BAAI/bge-small-en-v1.5` | No |
 | `KNOWLEDGE_MIN_SCORE` | float 0-1 (cosine similarity; lower results dropped) | `0.5` | No |
 | `KNOWLEDGE_AUTO_REBUILD` | bool (rebuild on first use when cards/model changed) | `true` | No |
+| `ALERTS_CRON_SECRET` | str (header X-Cron-Secret of `POST /internal/run-alerts`; unset = endpoint off) | none | **Yes** |
+| `ALERTS_MAX_PER_USER_DAY` | int (hourly alerts per user per local day) | `6` | No |
+| `ALERTS_AI_DAILY_LIMIT` | int (AI-written alert sentences, all users, per UTC day) | `20` | No |
+| `ALERTS_BATCH_SIZE` | int (users per batch in the hourly job) | `20` | No |
+| `VAPID_PUBLIC_KEY` | str (web push applicationServerKey; `scripts/generate_vapid_keys.py`) | none | No (public) |
+| `VAPID_PRIVATE_KEY` | str (web push signing key) | none | **Yes** |
+| `VAPID_SUBJECT` | str (`mailto:` or `https:` contact for push services) | `mailto:admin@example.com` | No |
 
 Free-tier limits of every external service, and how our settings keep within them:
 [free-tier.md](free-tier.md).

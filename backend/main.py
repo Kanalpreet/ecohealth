@@ -16,6 +16,9 @@ from app.api.advice import router as advice_router
 from app.api.agent import router as agent_router
 from app.api.alerts import router as alerts_router
 from app.api.chat import calendar_router, memory_router
+from app.api.dashboard import router as dashboard_router
+from app.api.internal import router as internal_router
+from app.api.push import router as push_router
 from app.api.chat import router as chat_router
 from app.api.auth import router as auth_router
 from app.api.health import router as health_router
@@ -76,3 +79,6 @@ app.include_router(places_router)
 app.include_router(chat_router)
 app.include_router(memory_router)
 app.include_router(calendar_router)
+app.include_router(dashboard_router)
+app.include_router(push_router)
+app.include_router(internal_router)
