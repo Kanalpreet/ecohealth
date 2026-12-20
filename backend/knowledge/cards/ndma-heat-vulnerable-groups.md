@@ -5,8 +5,8 @@ title: "Who is most vulnerable to heat"
 publisher: "National Disaster Management Authority (NDMA)"
 source_title: "Guidelines for Preparation of Action Plan - Prevention and Management of Heat Wave"
 year: 2019
-url: null
-url_verified: false
+url: "https://ndma.gov.in/sites/default/files/PDF/Guidelines/heatwaveguidelines.pdf"
+url_verified: true
 topics: [heat]
 conditions: [elderly, children, pregnancy, heart_disease, diabetes]
 audience: caregivers

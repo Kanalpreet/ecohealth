@@ -5,8 +5,8 @@ title: "Keeping indoor air cleaner"
 publisher: "Ministry of Health and Family Welfare (MoHFW), National Programme on Climate Change and Human Health"
 source_title: "Air pollution health advisories"
 year: null
-url: null
-url_verified: false
+url: "https://ncdc.mohfw.gov.in/uploads/pdf/Air%20Pollution%20advisory%20and%20letter%20by%20Sec%20Health-2024.pdf"
+url_verified: true
 topics: [air_quality]
 conditions: [none, asthma, copd, children]
 audience: general

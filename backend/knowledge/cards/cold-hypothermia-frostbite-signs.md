@@ -5,8 +5,8 @@ title: "Warning signs of hypothermia and frostbite"
 publisher: "National Disaster Management Authority (NDMA)"
 source_title: "Cold Wave Guidelines"
 year: 2021
-url: null
-url_verified: false
+url: "https://ndma.gov.in/sites/default/files/PDF/Guidelines/Guidelines-on-Cold-Wave-and-Frost.pdf"
+url_verified: true
 topics: [cold, emergency_signs]
 conditions: [none, elderly, children]
 audience: general

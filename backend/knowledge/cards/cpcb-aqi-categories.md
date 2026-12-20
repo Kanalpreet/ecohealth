@@ -5,8 +5,8 @@ title: "India's National Air Quality Index (AQI) categories"
 publisher: "Central Pollution Control Board (CPCB), MoEFCC"
 source_title: "National Air Quality Index"
 year: 2014
-url: null
-url_verified: false
+url: "https://app.cpcbccr.com/ccr_docs/About_AQI.pdf"
+url_verified: true
 topics: [air_quality]
 conditions: [none]
 audience: general
