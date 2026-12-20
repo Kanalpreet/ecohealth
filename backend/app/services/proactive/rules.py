@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 from app.ai.graph.state import MemberInput
 from app.ai.tools.safe_hours import find_safe_hours
+from app.services.alert_text import PersonRisk, level_breakdown
 from app.services.environment.models import EnvironmentSnapshot
 from app.services.proactive import config as cfg
 from app.services.risk import HourlyRisk, MemberProfile, RoutineInput, check_routines, hourly_assessment
@@ -73,9 +74,13 @@ def worst(levels: list[str]) -> str:
     return max(levels, key=fx.level_index) if levels else "Low"
 
 
-def names(members: list[HouseholdMember]) -> str:
-    items = [m.name for m in members]
-    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+def who_at_which_level(entries: list[tuple[HouseholdMember, HourlyRisk]]) -> str:
+    """'Very High risk for Nivaan (heart disease, heat) — High risk for Nisha' (each member at
+    THEIR OWN worst level; reasons for the highest only). Deterministic, no LLM."""
+    return level_breakdown([
+        PersonRisk(name=m.name, level=h.level, conditions=list(m.profile.conditions), top_factors=list(h.top_factors))
+        for m, h in entries
+    ])
 
 
 def aqi_series(snapshot: EnvironmentSnapshot, start: datetime, hours: int) -> list[tuple[datetime, float, str]]:
@@ -170,7 +175,7 @@ def _air_rules(home: Household, snapshot: EnvironmentSnapshot, now_hour: datetim
             title = f"Air quality risk rising to {level}"
         body = (f"Forecast AQI reaches {peak[1]} ({peak[2]}) around {clock(peak[0], tz)}. " if peak else "")
         if high:
-            body += f"Risk reaches {worst(levels)} for {names([m for m, _ in high])}. "
+            body += f"{who_at_which_level(high)}. "
         body += "Keep outdoor time short and keep windows closed until the air improves."
         out.append(AlertCandidate(
             "air_bad", "air", level, title, body, [m.id for m, _ in high],
@@ -206,6 +211,7 @@ def _heat_cold(home: Household, snapshot: EnvironmentSnapshot, now_hour: datetim
         times = {t for t, _ in hours}
         peak = peak_fn(hours, key=lambda h: h[1])
         affected, levels = [], []
+        affected_peaks: list[tuple[HouseholdMember, HourlyRisk]] = []
         for m in home.members:
             at = [h for h in hourly[m.id] if h.time in times]
             if at:
@@ -213,6 +219,8 @@ def _heat_cold(home: Household, snapshot: EnvironmentSnapshot, now_hour: datetim
                 levels.append(lv)
                 if fx.level_index(lv) >= fx.level_index(cfg.HIGH_LEVEL):
                     affected.append(m)
+                    # their worst hour in the period: level and top factor for the text
+                    affected_peaks.append((m, max(at, key=lambda h: (fx.level_index(h.level), h.score))))
         level = worst(levels) if levels else cfg.HIGH_LEVEL
         first, last = hours[0][0], hours[-1][0] + ONE_HOUR
         if rule == "heat":
@@ -226,7 +234,7 @@ def _heat_cold(home: Household, snapshot: EnvironmentSnapshot, now_hour: datetim
                     f"{clock(last, tz)} (down to {peak[1]}°C). ")
             tip = "Dress in warm layers and keep early-morning outings short."
         if affected:
-            body += f"Risk is {level} for {names(affected)}. "
+            body += f"{who_at_which_level(affected_peaks)}. "
         out.append(AlertCandidate(rule, "weather", level, title, body + tip, [m.id for m in affected],
                                   dedupe_key(rule, None, first, tz), cfg.ACTION_URLS["weather"], factor))
     return out
