@@ -1,7 +1,8 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { ArrowLeft, ArrowRight, ArrowUpFromDot, CalendarDays, Check, ExternalLink, Hospital, Info, ListChecks, MapPin, Pencil, Phone, Plane, Route, Thermometer, Trash2, TriangleAlert, Users, Wind } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ArrowUpFromDot, CalendarDays, Check, ExternalLink, Hospital, Info, MapPin, Pencil, Phone, Plane, Route, Thermometer, Trash2, TriangleAlert, Users, Wind } from 'lucide-react'
 import { AdviceCard } from '../../components/advice/AdviceCard'
+import { SharedPacking, TravellerPersonalization } from '../../components/trips/PersonalizedPacking'
 import { MapErrorBoundary } from '../../components/map/SafeMap'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
@@ -12,13 +13,17 @@ import { RiskLegend } from '../../components/ui/RiskLegend'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { Spinner } from '../../components/ui/Spinner'
 import { useTripAdvice } from '../../hooks/useAdvice'
+import { useChecklistTicks } from '../../hooks/useChecklistTicks'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useMembers } from '../../hooks/useFamily'
 import { useNow } from '../../hooks/useRisk'
 import { useToast } from '../../hooks/useToast'
 import { travellerName, useTrip, useTripMutations, useTripPlan } from '../../hooks/useTripsAlerts'
 import { timeAgo } from '../../lib/riskFormat'
-import { formatDateRange, formatElevation, loadChecklist, saveChecklist, tripTypeLabel } from '../../lib/trips'
+import { splitChecklist } from '../../lib/tripPacking'
+import { formatDateRange, formatElevation, tripTypeLabel } from '../../lib/trips'
+
+const HOSPITAL_RETRY_MS = 45_000
 
 const RouteMap = lazy(() => import('../../components/map/RouteMap'))
 
@@ -85,38 +90,6 @@ function Journey({ legs }) {
   )
 }
 
-/** Packing checklist; ticks are saved on this device per trip (localStorage). */
-function Checklist({ tripId, items }) {
-  const [ticks, setTicks] = useState(() => loadChecklist(tripId))
-  const toggle = (item) => {
-    const next = { ...ticks, [item]: !ticks[item] }
-    setTicks(next)
-    saveChecklist(tripId, next)
-  }
-  if (!items.length) return <p className="text-sm text-muted">No packing items for this trip.</p>
-  const done = items.filter((i) => ticks[i]).length
-  return (
-    <>
-      <p className="mb-2 text-sm text-muted">
-        {done} of {items.length} packed · saved on this device
-      </p>
-      <ul className="flex flex-col divide-y divide-line">
-        {items.map((item) => (
-          <li key={item}>
-            <label className="flex min-h-11 cursor-pointer items-center gap-3 py-1.5 text-sm text-ink has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-focus">
-              <input type="checkbox" className="sr-only" checked={Boolean(ticks[item])} onChange={() => toggle(item)} />
-              <span aria-hidden="true" className={`flex size-5 shrink-0 items-center justify-center rounded-md ring-2 ring-inset ${ticks[item] ? 'bg-brand text-white ring-brand' : 'ring-mint-strong'}`}>
-                {ticks[item] && <Check size={14} strokeWidth={3} />}
-              </span>
-              <span className={ticks[item] ? 'text-muted line-through' : ''}>{item}</span>
-            </label>
-          </li>
-        ))}
-      </ul>
-    </>
-  )
-}
-
 /** /trips/:tripId: the trip, its Trip Health Plan (GET /trips/{id}/plan) and trip advice. */
 export function TripDetailPage() {
   const { tripId } = useParams()
@@ -126,7 +99,21 @@ export function TripDetailPage() {
   const members = useMembers()
   const trip = useTrip(tripId)
   const plan = useTripPlan(tripId)
+  // The backend keeps a slow hospital lookup running after answering: check once more
+  // later, by which time it is usually in the cache.
+  const lookupFailed = Boolean(plan.data?.hospital_lookup_failed)
+  const autoRetried = useRef(false)
+  const refetchPlan = plan.refetch // stable across renders (the query object is not)
+  useEffect(() => {
+    if (!lookupFailed || autoRetried.current) return undefined
+    const t = setTimeout(() => {
+      autoRetried.current = true
+      refetchPlan()
+    }, HOSPITAL_RETRY_MS)
+    return () => clearTimeout(t)
+  }, [lookupFailed, refetchPlan])
   const advice = useTripAdvice(tripId)
+  const { ticks, toggle } = useChecklistTicks(tripId)
   const m = useTripMutations()
   const [confirm, setConfirm] = useState(false)
   useDocumentTitle(trip.data?.name || 'Trip')
@@ -134,6 +121,12 @@ export function TripDetailPage() {
   const t = trip.data
   const p = plan.data
   const name = (id) => travellerName(id, members.data)
+  // Trip-wide warnings stay in the banner; ones only about certain people (a doctor's
+  // check-up) are shown in that person's card. Older plans: the flat list.
+  const tripWarnings = p?.warning_details?.length
+    ? p.warning_details.filter((w) => !w.member_ids?.length || w.stop_position !== null).map((w) => w.message)
+    : p?.warnings || []
+  const personalCount = p ? splitChecklist(p).personal.reduce((n, d) => n + d.member_ids.length, 0) : 0
 
   async function remove() {
     try {
@@ -235,9 +228,9 @@ export function TripDetailPage() {
 
           {p && (
             <>
-              {p.warnings.length > 0 && (
+              {tripWarnings.length > 0 && (
                 <div role="alert" className="flex flex-col gap-1 rounded-card bg-danger-soft p-4 ring-1 ring-danger/25 ring-inset">
-                  {p.warnings.map((w) => (
+                  {tripWarnings.map((w) => (
                     <p key={w} className="flex items-start gap-2 font-semibold text-danger">
                       <TriangleAlert aria-hidden="true" size={18} className="mt-0.5 shrink-0" /> {w}
                     </p>
@@ -288,12 +281,24 @@ export function TripDetailPage() {
                   </ul>
                 </Card>
 
-                <Card title="Packing checklist" icon={ListChecks}>
-                  <Checklist tripId={tripId} items={p.packing_checklist} />
-                </Card>
+                <SharedPacking plan={p} ticks={ticks} toggle={toggle} personalCount={personalCount} />
               </div>
 
+              <TravellerPersonalization plan={p} members={members.data} advice={advice.data} ticks={ticks} toggle={toggle} />
+
               <Card title="Nearest hospitals" icon={Hospital}>
+                {/* A failed lookup is a warning with a retry, never styled like "none nearby". */}
+                {p.hospital_lookup_failed && (
+                  <div role="status" className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control bg-risk-moderate p-3 text-sm text-risk-moderate-ink">
+                    <span className="flex items-start gap-2">
+                      <Info aria-hidden="true" size={16} className="mt-0.5 shrink-0" />
+                      Couldn't fetch hospitals for every stop right now (the map service is busy). We keep trying in the background.
+                    </span>
+                    <button type="button" onClick={() => plan.refetch()} disabled={plan.isFetching} className="font-semibold underline underline-offset-2">
+                      {plan.isFetching ? 'Checking…' : 'Try again'}
+                    </button>
+                  </div>
+                )}
                 {p.hospital_notes?.length > 0 && (
                   <ul className="mb-3 flex flex-col gap-1 text-sm text-muted">
                     {p.hospital_notes.map((note) => (
