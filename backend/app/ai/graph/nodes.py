@@ -20,9 +20,18 @@ NOTE_UNAVAILABLE = "Environmental data is unavailable right now, so no risk leve
 
 
 def with_names(text: str, names: dict[str, str]) -> str:
-    """Replace labels ("Member 1") by the user's own member names (server-side only)."""
+    """Replace labels ("Father", "Member 1") by the user's own member names (server-side only).
+
+    LLMs often write a label as an ordinary noun: "the sister", "The father", "your mother",
+    "the account holder". With "the"/"your" in front the label is matched in any case and the
+    article goes too ("the sister's inhaler" -> "nisha's inhaler"). A bare label must match its
+    exact case ("Sister"), so ordinary words ("a sister can ...") are left alone.
+    """
     for label in sorted(names, key=len, reverse=True):
-        text = re.sub(rf"(?<!\w){re.escape(label)}(?!\w)", names[label], text)
+        name = names[label].replace("\\", "\\\\")  # the name is a literal replacement, not a pattern
+        word = re.escape(label)
+        text = re.sub(rf"(?<!\w)(?:the|your)\s+{word}(?!\w)", name, text, flags=re.IGNORECASE)
+        text = re.sub(rf"(?<!\w){word}(?!\w)", name, text)
     return text
 
 

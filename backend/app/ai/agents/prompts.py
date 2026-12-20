@@ -49,8 +49,12 @@ routines at unsafe hours."""
 RESEARCH: Final = """Role: Research agent.
 Search the approved health sources for guidance that fits the people (age groups, conditions)
 and the main risk factors. Use short English queries without names or places, with topics and
-conditions filters. If the results are weak (few or low relevance), search once more with other
-words. Then reply with one line: which source_ids support which advice topics."""
+conditions filters. topics may ONLY use: heat, cold, air_quality, uv, altitude, vector_borne,
+travel_general, hydration, emergency_signs. conditions may ONLY use: asthma, copd, heart_disease,
+pregnancy, diabetes, elderly, children, none. Put any other idea (exercise, walking, temperature
+swing) in the query words, never in topics. If the results are weak (few or low relevance),
+search once more with other words. Then reply with one line: which source_ids support which
+advice topics."""
 
 TRAVEL: Final = """Role: Travel agent.
 Get the Trip Health Plan; check nearby hospitals for the riskiest stop(s) and the forecast where it
