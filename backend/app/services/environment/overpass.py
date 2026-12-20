@@ -7,6 +7,7 @@ queries, and results cached for 30 days per grid cell (docs/caching.md).
 """
 
 import asyncio
+import logging
 import math
 import re
 from typing import Any
@@ -14,12 +15,22 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.services.environment.errors import ProviderUnavailableError
+from app.services.environment.errors import ProviderError, ProviderUnavailableError
 from app.services.environment.http import ProviderHttpClient
 from app.services.environment.models import Hospital, HospitalReport
 from app.services.environment.open_meteo import parse_response
 
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
+# Other public Overpass instances with WORLDWIDE data (https://wiki.openstreetmap.org/wiki/Overpass_API),
+# tried in order, once each, only after the main server has failed. Regional instances
+# (e.g. Switzerland-only) are left out; so are ones that no longer resolve (overpass.osm.jp)
+# or were unreachable when checked (overpass.openstreetmap.ru, Dec 2026).
+MIRROR_URLS: tuple[str, ...] = (
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+)
+MIRROR_HTTP_TIMEOUT = httpx.Timeout(15.0, connect=5.0)  # short: a fallback, not a second long wait
 PROVIDER = "openstreetmap-overpass"
 USER_AGENT = "EcoHealth/0.1 (climate-health awareness prototype; non-commercial student project)"
 
@@ -27,11 +38,16 @@ SEARCH_RADII_KM = (30.0, 60.0)  # 30 km first, widened to 60 km if nothing is fo
 QUERY_TIMEOUT_SECONDS = 25  # server-side [timeout:..]
 HTTP_TIMEOUT = httpx.Timeout(35.0, connect=5.0)  # a busy public server answers in 20-40 s
 MAX_ATTEMPTS = 2  # fair use: at most one retry
+# A busy public server answers "502 ... at capacity" (or times out) within a second; retrying
+# 0.5 s later only hits the same full queue, so the single retry waits a few seconds.
+RETRY_DELAY_SECONDS = 5.0
 MAX_STORED = 25  # nearest hospitals kept per cell (the plan shows up to 3 per stop)
 MAX_CONCURRENT_REQUESTS = 2  # Overpass allows ~2 query slots per IP
 NAME_MAX_LENGTH = 120
 PHONE_MAX_LENGTH = 40
 _PHONE_ALLOWED = re.compile(r"^[0-9+()\-. ]{5,40}$")
+
+logger = logging.getLogger(__name__)
 
 
 class _Center(BaseModel):
@@ -110,21 +126,49 @@ def parse_hospitals(data: Any, latitude: float, longitude: float) -> list[Hospit
 
 
 class OverpassHospitalsClient:
-    def __init__(self, http: ProviderHttpClient) -> None:
+    """`http` talks to the main server (its own retries). `mirror_http` (optional, one attempt,
+    short timeout) is used for MIRROR_URLS, in order, only when the main server fails.
+    Without `mirror_http` the main server's error is raised unchanged."""
+
+    def __init__(
+        self, http: ProviderHttpClient, mirror_http: ProviderHttpClient | None = None,
+        mirror_urls: tuple[str, ...] = MIRROR_URLS,
+    ) -> None:
         self._http = http
+        self._mirror_http = mirror_http
+        self._mirror_urls = mirror_urls if mirror_http is not None else ()
         self._slots = asyncio.Semaphore(MAX_CONCURRENT_REQUESTS)
+
+    async def _ask(self, http: ProviderHttpClient, url: str, query: str, latitude: float, longitude: float) -> list[Hospital]:
+        async with self._slots:
+            data = await http.get_json(url, params={"data": query}, headers={"User-Agent": USER_AGENT})
+        return parse_hospitals(data, latitude, longitude)  # a server-side error remark raises here
+
+    async def _search(self, latitude: float, longitude: float, radius: float) -> list[Hospital]:
+        query = build_query(latitude, longitude, radius)
+        try:
+            return await self._ask(self._http, OVERPASS_URL, query, latitude, longitude)
+        except ProviderError as primary:
+            if not self._mirror_urls:
+                raise
+            for url in self._mirror_urls:
+                host = httpx.URL(url).host  # safe to log (no query, no coordinates)
+                try:
+                    hospitals = await self._ask(self._mirror_http, url, query, latitude, longitude)
+                except ProviderError as exc:
+                    logger.info("%s: mirror %s failed (%s)", PROVIDER, host, exc.reason)
+                    continue
+                logger.info("%s: main server failed (%s); answered by mirror %s", PROVIDER, primary.reason, host)
+                return hospitals
+            raise ProviderUnavailableError(
+                PROVIDER, f"{primary.reason}; {len(self._mirror_urls)} mirror server(s) also failed"
+            ) from None
 
     async def get_hospitals(self, latitude: float, longitude: float) -> HospitalReport:
         hospitals: list[Hospital] = []
         radius = SEARCH_RADII_KM[0]
         for radius in SEARCH_RADII_KM:
-            async with self._slots:
-                data = await self._http.get_json(
-                    OVERPASS_URL,
-                    params={"data": build_query(latitude, longitude, radius)},
-                    headers={"User-Agent": USER_AGENT},
-                )
-            hospitals = parse_hospitals(data, latitude, longitude)
+            hospitals = await self._search(latitude, longitude, radius)
             if hospitals:
                 break
         return HospitalReport(hospitals=hospitals[:MAX_STORED], radius_km=radius)

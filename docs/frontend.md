@@ -26,15 +26,19 @@ Later goes (not installed yet):
 | **Recharts** | dashboard / risk | hourly risk charts, factor breakdowns |
 | **MapLibre GL JS** | home location, Travel Mode | maps without a paid map key |
 
-## 2. Talking to the backend: same-origin `/api`
+## 2. Talking to the backend
 
-The browser only ever calls **relative URLs starting with `/api`** (for example
-`/api/auth/login`). The real backend address never appears in browser code.
+Every request goes through `src/services/api.js`, which prefixes paths with `API_BASE`:
+
+- `VITE_API_BASE_URL` set (production on Vercel): the **full backend URL**, e.g.
+  `https://ecohealth-api.onrender.com`. Read at **build time**, so changing it needs a redeploy.
+  Requests are cross-origin and use `credentials: "include"` so the refresh cookie is sent.
+- unset (development): same-origin `/api`, forwarded by the Vite proxy.
 
 ```
 Development:   browser ──► Vite (localhost:5173) ──/api/* (prefix removed)──► FastAPI (localhost:8000)
-Production:    browser ──► Vercel ──/api/* rewrite──► FastAPI on Render
-               browser ──► Vercel ──any other path──► index.html (the SPA)
+Production:    browser ──► Vercel (static SPA; any path ──► index.html)
+               browser ──► FastAPI on Render directly (VITE_API_BASE_URL, CORS)
 ```
 
 - **Development:** `vite.config.js` has `server.proxy['/api']` with target
@@ -42,13 +46,17 @@ Production:    browser ──► Vercel ──/api/* rewrite──► FastAPI on
   `frontend/.env.local`), `xfwd: true` (adds `X-Forwarded-For`, so the backend's
   per-IP login limit sees the real client) and a rewrite that strips `/api`
   (FastAPI's routes are `/auth/...`, `/me`, ...).
-- **Production:** `frontend/vercel.json` rewrites `/api/:path*` to the backend URL
-  (the `BACKEND_URL` placeholder until deployment, see §11) and every other path to `/index.html`, so deep
-  links like `/dashboard` work after a reload.
+- **Production:** the backend needs `APP_ENV=production` (refresh cookie `SameSite=None; Secure`),
+  `CORS_ORIGINS=<exact Vercel URL>` and `REFRESH_COOKIE_PATH=/auth` (the browser now calls
+  `/auth/refresh` on the backend, not `/api/auth/refresh`). CORS exposes `X-Request-ID` and
+  `Retry-After` so error messages keep working cross-origin.
 
-Why same-origin? Cookies and requests stay "first-party": no CORS preflights, no
-`SameSite=None` cookies, and the refresh cookie works in browsers that block
-third-party cookies.
+**Known limit of the direct mode:** the refresh cookie belongs to another site, i.e. it is a
+third-party cookie. Browsers that block those (Safari and every iPhone browser by default, Chrome
+Incognito) keep the user logged in only until a reload or the 30-minute access token expires.
+If that matters, switch back to the same-origin proxy: leave `VITE_API_BASE_URL` unset, add
+`{ "source": "/api/:path*", "destination": "https://<backend-host>/:path*" }` before the SPA
+rewrite in `vercel.json`, and set `REFRESH_COOKIE_PATH=/api/auth` on the backend.
 
 **The refresh cookie path.** The browser sees the cookie as coming from
 `/api/auth/...`, so the backend sets it with `Path=/api/auth`
@@ -730,14 +738,12 @@ Nothing is deployed yet. Steps:
    - Build command: `npm run build`.
    - Output directory: `dist`.
    - Install command: `npm install` (the default).
-4. **Environment variables:** none are needed. The browser only calls same-origin `/api/*`
-   and the frontend reads no `VITE_*` variables. Never add secrets to the frontend.
-5. **Backend URL:** in `frontend/vercel.json`, replace the `BACKEND_URL` placeholder in the
-   `/api/:path*` rewrite with the backend's HTTPS host (e.g.
-   `https://ecohealth-api.onrender.com/:path*`). Vercel rewrites can't read environment
-   variables, so this value is committed.
+4. **Environment variables:** `VITE_API_BASE_URL=https://<backend-host>` (no trailing slash;
+   Production and Preview). It is public (bundled into the browser code): never add secrets.
+5. **Backend:** on Render set `CORS_ORIGINS` to this site's exact URL (preview deployments have
+   other URLs and are refused by CORS), `APP_ENV=production` and `REFRESH_COOKIE_PATH=/auth`.
 6. Deploy, then check:
-   - `https://<your-app>.vercel.app/api/health/db` answers;
+   - `https://<backend-host>/health/db` answers;
    - register, reload a deep link like `/dashboard` (the SPA rewrite), and log in again
      after closing the tab (refresh cookie).
 

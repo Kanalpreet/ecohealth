@@ -248,7 +248,8 @@ def test_overpass_uses_its_own_longer_timeout_and_fewer_retries():
     seen = []
 
     def handler(request):
-        seen.append(request.extensions["timeout"])
+        if request.url.host == "overpass-api.de":  # the main server (mirrors are tried after it)
+            seen.append(request.extensions["timeout"])
         return httpx.Response(502)
 
     async def go():

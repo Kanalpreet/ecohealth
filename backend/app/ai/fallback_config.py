@@ -42,11 +42,18 @@ SOURCES: Final[dict[str, SourceRef]] = {
         publisher="World Health Organization (WHO)",
         url="https://www.who.int/news-room/fact-sheets/detail/ambient-(outdoor)-air-quality-and-health",
     ),
-    "cpcb_aqi": SourceRef(title="National Air Quality Index (2014)", publisher="Central Pollution Control Board (CPCB), MoEFCC"),
-    "mohfw_air": SourceRef(title="Air pollution health advisories", publisher="Ministry of Health and Family Welfare (MoHFW)"),
+    "cpcb_aqi": SourceRef(
+        title="National Air Quality Index (2014)", publisher="Central Pollution Control Board (CPCB), MoEFCC",
+        url="https://app.cpcbccr.com/ccr_docs/About_AQI.pdf",
+    ),
+    "mohfw_air": SourceRef(
+        title="Air pollution health advisories", publisher="Ministry of Health and Family Welfare (MoHFW)",
+        url="https://ncdc.mohfw.gov.in/uploads/pdf/Air%20Pollution%20advisory%20and%20letter%20by%20Sec%20Health-2024.pdf",
+    ),
     "ndma_heat": SourceRef(
         title="Guidelines for Preparation of Action Plan - Prevention and Management of Heat Wave (2019)",
         publisher="National Disaster Management Authority (NDMA)",
+        url="https://ndma.gov.in/sites/default/files/PDF/Guidelines/heatwaveguidelines.pdf",
     ),
     "imd_criteria": SourceRef(title="Heat wave and cold wave criteria", publisher="India Meteorological Department (IMD)"),
     "who_heat": SourceRef(
@@ -54,7 +61,10 @@ SOURCES: Final[dict[str, SourceRef]] = {
         publisher="World Health Organization (WHO)",
         url="https://www.who.int/news-room/fact-sheets/detail/climate-change-heat-and-health",
     ),
-    "ndma_cold": SourceRef(title="Cold Wave Guidelines (2021)", publisher="National Disaster Management Authority (NDMA)"),
+    "ndma_cold": SourceRef(
+        title="Cold Wave Guidelines (2021)", publisher="National Disaster Management Authority (NDMA)",
+        url="https://ndma.gov.in/sites/default/files/PDF/Guidelines/Guidelines-on-Cold-Wave-and-Frost.pdf",
+    ),
     "who_uv": SourceRef(
         title="Global Solar UV Index: A Practical Guide (2002)",
         publisher="World Health Organization (WHO)",
@@ -79,6 +89,7 @@ SOURCES: Final[dict[str, SourceRef]] = {
     "ladakh_advisory": SourceRef(
         title="Advisory for tourists visiting Ladakh (acclimatisation)",
         publisher="UT Ladakh Department of Tourism / Health Department",
+        url="https://tourism.ladakh.gov.in/advisory",
     ),
     "ncvbdc_vector": SourceRef(
         title="Dengue, malaria and chikungunya prevention",

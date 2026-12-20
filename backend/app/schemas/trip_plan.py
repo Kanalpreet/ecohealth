@@ -169,6 +169,9 @@ class TripPlan(BaseModel):
     warning_details: list[PlanWarning]
     checklist_details: list[PlanChecklistItem]
     hospital_notes: list[str]
+    # True when the hospital lookup FAILED or was too slow for at least one stop (a retry
+    # may find them); an empty list with False means nothing is recorded nearby.
+    hospital_lookup_failed: bool = False
     data_freshness: list[PlanFreshness]
     attributions: list[str]
     legs: list[PlanLeg] = []  # Phase 1

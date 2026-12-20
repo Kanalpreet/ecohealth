@@ -1,10 +1,12 @@
 /**
  * The ONE place the frontend talks to the backend (docs/frontend.md §2-4).
  *
- * - Every URL is same-origin and starts with /api (Vite proxy in dev, Vercel rewrite
- *   in production). The backend address never appears in browser code.
+ * - Every URL starts with API_BASE: VITE_API_BASE_URL (the full backend URL, set at BUILD time
+ *   on Vercel, e.g. https://ecohealth-api.onrender.com) or, when unset, same-origin /api
+ *   (the Vite dev proxy). Cross-origin calls send cookies (credentials: "include").
  * - The access token lives only in this module's memory (never localStorage).
- *   The refresh token is an httpOnly cookie the browser sends to /api/auth/*.
+ *   The refresh token is an httpOnly cookie the browser sends to {API_BASE}/auth/*
+ *   (backend REFRESH_COOKIE_PATH: /auth when calling the backend directly, /api/auth via a proxy).
  * - A 401 on an authenticated call triggers ONE refresh, then ONE retry.
  *   Concurrent 401s share the same refresh call (refresh tokens rotate; two
  *   parallel refreshes would look like token theft and revoke the session).
@@ -14,7 +16,10 @@
  * Times are ISO 8601 strings in UTC unless a field says *_local.
  */
 
-const API_BASE = '/api'
+// Read at build time. A trailing slash is dropped so `${API_BASE}/auth/login` stays valid.
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api').trim().replace(/\/+$/, '')
+// A full URL means another origin: the browser only sends/stores the refresh cookie with "include".
+const CREDENTIALS = /^https?:\/\//i.test(API_BASE) ? 'include' : 'same-origin'
 
 let accessToken = null
 let refreshPromise = null
@@ -162,7 +167,7 @@ async function send(path, { method = 'GET', body, auth = true, signal } = {}) {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
-      credentials: 'same-origin', // the refresh cookie (same origin via the /api proxy)
+      credentials: CREDENTIALS, // the refresh cookie (cross-origin backend: "include")
       signal,
     })
   } catch (error) {
@@ -206,7 +211,7 @@ async function request(path, options = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// Auth  (/auth/*; the refresh cookie has Path=/api/auth and is httpOnly)
+// Auth  (/auth/*; the refresh cookie is httpOnly, Path = backend REFRESH_COOKIE_PATH)
 // ---------------------------------------------------------------------------
 
 /**
@@ -595,49 +600,22 @@ export function sendAdviceFeedback(adviceId, useful) {
 }
 
 // ---------------------------------------------------------------------------
-// AI agent runs (the multi-agent trace behind advice). A run is started with a POST, then its
-// events are streamed as Server-Sent Events. EventSource can't send the Authorization header,
-// so the stream is read with fetch() and parsed here.
-//
-// Trace event: { seq, ts, agent, type: "plan"|"tool_call"|"tool_result"|"handoff"|"review"|
-//                "revise"|"final"|"error", title, detail, duration_ms }
-// Final message: { status: "done"|"fallback"|"failed" }
+// Agent runs (docs/api-contract-phase2.md). Every AI answer or advice is an agent run
+// with short, human-readable trace events (agent names already mapped to member names).
 // ---------------------------------------------------------------------------
 
-/** POST /agent/advice/today -> { run_id, cached? } (cached = today's advice already exists). */
-export function startAdviceRun() {
-  return request('/agent/advice/today', { method: 'POST' })
-}
-
-/** POST /agent/trips/{id}/advice -> { run_id, cached? }. */
-export function startTripAdviceRun(tripId) {
-  return request(`/agent/trips/${encodeURIComponent(tripId)}/advice`, { method: 'POST' })
-}
-
-/**
- * GET /agent/runs/{id} -> { id, kind, status, plan, agents_used, tokens_total, started_at,
- *   finished_at, events: TraceEvent[] }
- */
-export function getAgentRun(runId) {
+/** GET /agent/runs/{id} -> Run { id, kind, status, plan, agents_used, started_at, finished_at, events: Event[] } */
+export function getRun(runId) {
   return request(`/agent/runs/${encodeURIComponent(runId)}`)
 }
 
-/** GET /agent/runs?limit= -> the latest runs (same shape as getAgentRun, events may be omitted). */
-export function listAgentRuns(limit = 20) {
-  return request(`/agent/runs?${new URLSearchParams({ limit: String(limit) })}`)
-}
-
-/** Parse one SSE block ("event: x\ndata: {...}") into { event, data }. */
+/** One SSE message block ("event: x\ndata: {...}") -> { event, data } (data parsed as JSON). */
 function parseSseBlock(block) {
   let event = 'message'
   const data = []
   for (const line of block.split('\n')) {
-    if (line.startsWith(':')) continue // comment / keep-alive
-    const idx = line.indexOf(':')
-    const field = idx === -1 ? line : line.slice(0, idx)
-    const value = idx === -1 ? '' : line.slice(idx + 1).replace(/^ /, '')
-    if (field === 'event') event = value
-    else if (field === 'data') data.push(value)
+    if (line.startsWith('event:')) event = line.slice(6).trim()
+    else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''))
   }
   if (!data.length) return null
   try {
@@ -648,63 +626,86 @@ function parseSseBlock(block) {
 }
 
 /**
- * GET /agent/runs/{id}/stream (Server-Sent Events). Calls onEvent(traceEvent) for each event
- * and resolves with the final { status } message (or { status: "done" } if the stream simply
- * ends). Rejects with an ApiError on HTTP errors. Pass `signal` to stop listening.
+ * GET /agent/runs/{id}/stream (Server-Sent Events), read with fetch + a streaming reader.
+ * The browser EventSource API can't send our Authorization header, so it is not used.
+ * Calls onEvent(Event) for every trace event as it arrives (a finished run replays all of
+ * them), and resolves to the `done` payload { status } ("done" | "fallback" | "failed", or
+ * "running" when the server's 5-minute stream limit was reached). One refresh-and-retry on
+ * 401, like every other call. Abort with `signal` (rejects with an AbortError).
  */
-export async function streamAgentRun(runId, { onEvent, signal } = {}) {
-  const path = `/agent/runs/${encodeURIComponent(runId)}/stream`
-  let response = await send(path, { signal })
-  if (response.status === 401) {
-    await refreshSession()
-    response = await send(path, { signal })
-  }
-  if (!response.ok) throw await toApiError(response)
-  if (!response.body) throw new ApiError({ status: 0, code: ErrorCode.NETWORK, message: MESSAGES.network })
-
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ''
-  for (;;) {
-    const { value, done } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true }).replace(/\r\n?/g, '\n')
-    let cut
-    while ((cut = buffer.indexOf('\n\n')) !== -1) {
-      const message = parseSseBlock(buffer.slice(0, cut))
-      buffer = buffer.slice(cut + 2)
-      if (!message) continue
-      const isFinal = message.event === 'done' || (message.data && !message.data.type && message.data.status)
-      if (isFinal) {
-        reader.cancel().catch(() => {})
-        return { status: message.data.status || 'done' }
-      }
-      onEvent?.(message.data)
+export async function streamRun(runId, { onEvent, signal } = {}) {
+  const path = `${API_BASE}/agent/runs/${encodeURIComponent(runId)}/stream`
+  const open = async () => {
+    const headers = { Accept: 'text/event-stream' }
+    if (accessToken) headers.Authorization = `Bearer ${accessToken}`
+    try {
+      return await fetch(path, { headers, credentials: CREDENTIALS, signal, cache: 'no-store' })
+    } catch (error) {
+      if (error?.name === 'AbortError') throw error
+      throw new ApiError({ status: 0, code: ErrorCode.NETWORK, message: MESSAGES.network })
     }
   }
-  return { status: 'done' }
+
+  let response = await open()
+  if (response.status === 401) {
+    try {
+      await refreshSession()
+    } catch (error) {
+      if (error instanceof ApiError && error.code === ErrorCode.UNAUTHORIZED) sessionExpiredHandler?.()
+      throw error
+    }
+    response = await open()
+  }
+  if (!response.ok) throw await toApiError(response)
+  if (!response.body) throw new ApiError({ status: 0, code: ErrorCode.SERVER, message: MESSAGES.server })
+
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = ''
+  let done = null
+  try {
+    for (;;) {
+      const { value, done: finished } = await reader.read()
+      if (finished) break
+      buffer += value.replace(/\r\n/g, '\n')
+      let end
+      while ((end = buffer.indexOf('\n\n')) >= 0) {
+        const message = parseSseBlock(buffer.slice(0, end))
+        buffer = buffer.slice(end + 2)
+        if (!message) continue
+        if (message.event === 'done') done = message.data
+        else if (message.event === 'event') onEvent?.(message.data)
+      }
+    }
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error
+    throw new ApiError({ status: 0, code: ErrorCode.NETWORK, message: MESSAGES.network })
+  } finally {
+    reader.releaseLock?.()
+  }
+  return done
 }
 
 // ---------------------------------------------------------------------------
-// Chat assistant ("Ask EcoHealth") and memory. A message starts an agent run: follow it with
-// streamAgentRun(run_id), then reload the conversation to get the reply.
+// Chat assistant (docs/api-contract-phase3.md)
+//
+// Message: { id, role: "user"|"assistant", content, run_id | null,
+//   sources: [{ title, publisher, url | null }],
+//   memory_suggestions: [{ member_id | null, member_name | null, text }],
+//   web_sources: [{ title, url, published_date }],
+//   calendar_suggestions: [{ title, start, end, note }], created_at }
 // ---------------------------------------------------------------------------
 
-/** POST /chat/conversations  body: { title? } -> { id, title, created_at }. */
-export function createConversation(title) {
-  return request('/chat/conversations', { method: 'POST', body: title ? { title } : {} })
-}
-
-/** GET /chat/conversations -> [{ id, title, updated_at }] (newest first). */
+/** GET /chat/conversations -> [{ id, title, updated_at }] (latest 20, newest first). */
 export function listConversations() {
   return request('/chat/conversations')
 }
 
-/**
- * GET /chat/conversations/{id} -> { id, title, messages: [{ id, role: "user"|"assistant", content,
- *   run_id, sources: [{ title, publisher, url }], memory_suggestions: [{ member_id, member_name, text }],
- *   created_at }] }
- */
+/** POST /chat/conversations  body: { title? } -> 201 { id, title, created_at }. */
+export function createConversation(title) {
+  return request('/chat/conversations', { method: 'POST', body: title ? { title } : {} })
+}
+
+/** GET /chat/conversations/{id} -> { id, title, messages: Message[] } (oldest first). */
 export function getConversation(conversationId) {
   return request(`/chat/conversations/${encodeURIComponent(conversationId)}`)
 }
@@ -715,8 +716,9 @@ export function deleteConversation(conversationId) {
 }
 
 /**
- * POST /chat/conversations/{id}/messages  body: { content (1-1000 chars) } -> { message_id, run_id }.
- * 429 when today's question limit is reached (see getChatUsage).
+ * POST /chat/conversations/{id}/messages  body: { content (1-1000) } -> 202 { message_id, run_id }.
+ * The reply is saved when the run finishes: follow it with streamRun(run_id), then reload.
+ * 404 = no family members; 409 = no home location; 429 = daily limit (Retry-After).
  */
 export function sendChatMessage(conversationId, content) {
   return request(`/chat/conversations/${encodeURIComponent(conversationId)}/messages`, { method: 'POST', body: { content } })
@@ -727,17 +729,22 @@ export function getChatUsage() {
   return request('/chat/usage')
 }
 
-/** GET /memory -> [{ id, member_id | null, member_name | null, text, source, created_at }]. */
-export function listMemory() {
-  return request('/memory')
+/** POST /memory  body: { member_id?, text, source? } -> 201 item. Only after the user confirms. */
+export function saveMemory({ member_id = null, text, source = 'chat' }) {
+  return request('/memory', { method: 'POST', body: { member_id, text, source } })
 }
 
-/** POST /memory  body: { member_id?, text } -> the saved memory item. */
-export function createMemory({ memberId, text }) {
-  return request('/memory', { method: 'POST', body: memberId ? { member_id: memberId, text } : { text } })
-}
-
-/** DELETE /memory/{id} -> 204. */
-export function deleteMemory(memoryId) {
-  return request(`/memory/${encodeURIComponent(memoryId)}`, { method: 'DELETE' })
+/**
+ * POST /calendar/ics  body: { title, start, end, note? } -> a .ics file (Blob). Nothing is stored
+ * and no calendar service is contacted; the browser just downloads the file.
+ */
+export async function downloadCalendarEvent(event) {
+  const body = { title: event.title, start: event.start, end: event.end, note: event.note || undefined }
+  let response = await send('/calendar/ics', { method: 'POST', body })
+  if (response.status === 401) {
+    await refreshSession()
+    response = await send('/calendar/ics', { method: 'POST', body })
+  }
+  if (!response.ok) throw await toApiError(response)
+  return response.blob()
 }

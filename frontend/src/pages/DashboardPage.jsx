@@ -9,6 +9,7 @@ import { TodayCard } from '../components/dashboard/TodayCard'
 import { Button } from '../components/ui/Button'
 import { EmptyState } from '../components/ui/EmptyState'
 import { ErrorState } from '../components/ui/ErrorState'
+import { RiskLegend } from '../components/ui/RiskLegend'
 import { Skeleton } from '../components/ui/Skeleton'
 import { useAuth } from '../hooks/useAuth'
 import { useLiveAdviceToday } from '../hooks/useAdvice'
@@ -96,7 +97,20 @@ export function DashboardPage() {
           action={<Button to="/settings#home-area">Set home area</Button>}
         />
       )}
-      {family.isError && errorCode !== ErrorCode.NO_HOME_LOCATION && (
+      {/* A failed REFRESH keeps the last scores on screen: say so in one line instead of a
+          full error card above data that is still shown. */}
+      {family.isError && family.data && errorCode !== ErrorCode.NO_HOME_LOCATION && (
+        <p role="status" className="flex items-start gap-2 rounded-control bg-risk-moderate p-3 text-sm text-risk-moderate-ink">
+          <Info aria-hidden="true" size={16} className="mt-0.5 shrink-0" />
+          <span>
+            Couldn't get new data just now, so these are the last scores we have.{' '}
+            <button type="button" onClick={() => family.refetch()} className="font-semibold underline underline-offset-2">
+              Try again
+            </button>
+          </span>
+        </p>
+      )}
+      {family.isError && !family.data && errorCode !== ErrorCode.NO_HOME_LOCATION && (
         <ErrorState
           title={errorCode === ErrorCode.DATA_UNAVAILABLE ? 'Environmental data is unavailable right now' : "Today's risk didn't load"}
           error={family.error}
@@ -105,10 +119,11 @@ export function DashboardPage() {
       )}
 
       {/* ---- Today ---- */}
-      {!family.isError && memberList.length > 0 && (
+      {(!family.isError || family.data) && memberList.length > 0 && (
         <TodayCard inputs={env.data?.assessment?.inputs} loading={family.isLoading || env.isLoading} home={userHome(user)} />
       )}
-      {env.isError && <p className="text-sm text-muted">Today's air and weather values didn't load: {env.error.message}</p>}
+      {/* Only when the family scores loaded: otherwise the error above already says the same. */}
+      {env.isError && !family.isError && <p className="text-sm text-muted">Today's air and weather values didn't load: {env.error.message}</p>}
 
       {/* ---- Family ---- */}
       <section aria-labelledby="family-title" className="flex flex-col gap-4">
@@ -116,6 +131,7 @@ export function DashboardPage() {
           <Users aria-hidden="true" size={20} className="text-accent" />
           Your family
         </h2>
+        {cards.length > 0 && <RiskLegend />}
 
         {(members.isLoading || (family.isLoading && memberList.length > 0)) && (
           <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">

@@ -24,6 +24,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.constants import (
+    ALERT_ACTION_URL_MAX_LENGTH,
     ALERT_BODY_MAX_LENGTH,
     ALERT_DEDUPE_KEY_MAX_LENGTH,
     ALERT_LEVEL_MAX_LENGTH,
@@ -70,6 +71,10 @@ class Alert(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     useful: Mapped[bool | None] = mapped_column(Boolean)
     feedback_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Phase 4: where the app should open the alert (same-site path, e.g. "/dashboard").
+    action_url: Mapped[str | None] = mapped_column(String(ALERT_ACTION_URL_MAX_LENGTH))
+    # Phase 4: true when one AI-written, Safety-reviewed sentence was added (daily cap counts these).
+    ai_written: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
 
     def __repr__(self) -> str:
         return f"Alert(id={self.id!s}, type={self.type!r})"

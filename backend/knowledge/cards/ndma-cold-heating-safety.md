@@ -5,8 +5,8 @@ title: "Heating safely: smoke and carbon monoxide"
 publisher: "National Disaster Management Authority (NDMA)"
 source_title: "Cold Wave Guidelines"
 year: 2021
-url: null
-url_verified: false
+url: "https://ndma.gov.in/sites/default/files/PDF/Guidelines/Guidelines-on-Cold-Wave-and-Frost.pdf"
+url_verified: true
 topics: [cold, air_quality]
 conditions: [none, asthma, copd, children, elderly]
 audience: general

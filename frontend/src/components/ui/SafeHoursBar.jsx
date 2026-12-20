@@ -55,18 +55,24 @@ export function SafeHoursBar({ safe = [], from = 6, to = 22, now: fixedNow, live
           {typeof now === 'number' && now >= from && now <= to && (
             // Full-width wrapper moved by translateX(% of the bar), so the marker can glide
             // with transform only; the visible line sits at the wrapper's left edge.
-            <motion.span
-              className="pointer-events-none absolute -top-1 left-0 h-5 w-full"
-              initial={false}
-              animate={{ x: `${pct(now) * 100}%` }}
-              transition={reduce ? { duration: 0 } : { duration: 0.6, ease: 'easeInOut' }}
-            >
-              {live && (
-                // Soft pulse on the live marker (CSS scale + opacity); hidden under reduced motion.
-                <span className="absolute top-1/2 left-0 size-4 -translate-x-1/2 -translate-y-1/2 animate-ping rounded-full bg-ink/25 motion-reduce:hidden" />
-              )}
-              <span className="absolute top-0 left-0 h-5 w-1 -translate-x-1/2 rounded-pill bg-ink ring-2 ring-surface" />
-            </motion.span>
+            // The moved wrapper would stick out past the card (horizontal page scroll), so it is
+            // clipped by a box 12 px wider than the bar on each side (room for the pulse at 0 % / 100 %).
+            <span className="pointer-events-none absolute -inset-x-3 -top-1 h-5 overflow-x-clip">
+              <span className="absolute inset-y-0 right-3 left-3">
+                <motion.span
+                  className="absolute inset-0"
+                  initial={false}
+                  animate={{ x: `${pct(now) * 100}%` }}
+                  transition={reduce ? { duration: 0 } : { duration: 0.6, ease: 'easeInOut' }}
+                >
+                  {live && (
+                    // Soft pulse on the live marker (CSS scale + opacity); hidden under reduced motion.
+                    <span className="absolute top-1/2 left-0 size-4 -translate-x-1/2 -translate-y-1/2 animate-ping rounded-full bg-ink/25 motion-reduce:hidden" />
+                  )}
+                  <span className="absolute top-0 left-0 h-5 w-1 -translate-x-1/2 rounded-pill bg-ink ring-2 ring-surface" />
+                </motion.span>
+              </span>
+            </span>
           )}
         </div>
 

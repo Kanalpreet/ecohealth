@@ -37,3 +37,6 @@ rank-bm25==0.2.2  # Phase 2: BM25 keyword search, fused with the vector results 
 pytest==9.2.0
 httpx==0.29.0  # used by FastAPI's TestClient
 hypothesis==6.170.17  # property-based tests (risk engine)
+
+# ---- Phase 4: web push (docs/api-contract-phase4.md) ----
+pywebpush==2.5.0  # VAPID-signed browser push (py-vapid, cryptography)

@@ -170,7 +170,8 @@ export function RoutineEditor({ memberId, memberName }) {
 
       {routines.isSuccess && list.length === 0 && editing !== 'new' && (
         <p className="rounded-card bg-subtle p-4 text-sm text-muted">
-          No routines yet. Add things {memberName || 'they'} do outside regularly, like a morning walk, so we can check them against the forecast.
+          No routines yet. Add regular outdoor activities{memberName ? ` for ${memberName}` : ''}, like a morning walk or
+          school run, and we will check each one against the forecast.
         </p>
       )}
 

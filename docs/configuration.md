@@ -19,7 +19,7 @@ directly. The settings are built once and then reused.
 | Key | Type | Default | Secret |
 |---|---|---|---|
 | `APP_NAME` | str | `EcoHealth API` | No |
-| `APP_ENV` | `development` / `test` / `production` | `development` | No |
+| `APP_ENV` (alias `ENVIRONMENT`) | `development` / `test` / `production`; `production` forces the refresh cookie to `SameSite=None; Secure` | `development` | No |
 | `DEBUG` | bool | `false` | No |
 | `DATABASE_URL` | SecretStr (required) | none | **Yes** |
 
@@ -56,6 +56,13 @@ Relative paths are resolved against `backend/`. Both `.knowledge/` folders are g
 | `KNOWLEDGE_EMBEDDING_MODEL` | str (a fastembed model name) | `BAAI/bge-small-en-v1.5` | No |
 | `KNOWLEDGE_MIN_SCORE` | float 0-1 (cosine similarity; lower results dropped) | `0.5` | No |
 | `KNOWLEDGE_AUTO_REBUILD` | bool (rebuild on first use when cards/model changed) | `true` | No |
+| `ALERTS_CRON_SECRET` | str (header X-Cron-Secret of `POST /internal/run-alerts`; unset = endpoint off) | none | **Yes** |
+| `ALERTS_MAX_PER_USER_DAY` | int (hourly alerts per user per local day) | `6` | No |
+| `ALERTS_AI_DAILY_LIMIT` | int (AI-written alert sentences, all users, per UTC day) | `20` | No |
+| `ALERTS_BATCH_SIZE` | int (users per batch in the hourly job) | `20` | No |
+| `VAPID_PUBLIC_KEY` | str (web push applicationServerKey; `scripts/generate_vapid_keys.py`) | none | No (public) |
+| `VAPID_PRIVATE_KEY` | str (web push signing key) | none | **Yes** |
+| `VAPID_SUBJECT` | str (`mailto:` or `https:` contact for push services) | `mailto:admin@example.com` | No |
 
 Free-tier limits of every external service, and how our settings keep within them:
 [free-tier.md](free-tier.md).
@@ -66,6 +73,17 @@ Blank keys count as "not set". Other settings (environment cache, auth) are list
 Key names are case-insensitive. `DATABASE_URL` must start with
 `postgresql+psycopg://` (the SQLAlchemy dialect for the Psycopg 3 driver) and
 should point to the Supabase **Session Pooler** on port 5432.
+
+## Deploying (Render backend + Vercel frontend)
+
+- Build command (repo root): `bash scripts/render_build.sh` installs `backend/requirements.txt` and
+  rebuilds the knowledge index and embedding model into `backend/.knowledge/` (`--force`). Render's
+  free tier loses runtime disk writes on restart; files made by the build ship with the deploy.
+- Start command: `cd backend && uvicorn main:app --host 0.0.0.0 --port $PORT` (Render sets `PORT`).
+- Health check path: `/health/db` (no auth). Python: `.python-version` (3.12).
+- Env vars: `APP_ENV=production`, `CORS_ORIGINS=<exact Vercel URL>`, `REFRESH_COOKIE_PATH=/auth`
+  (the frontend calls the backend directly), plus `DATABASE_URL`, `JWT_SECRET_KEY` and the API keys.
+- Frontend (Vercel): `VITE_API_BASE_URL=<Render URL>`; see [frontend.md](frontend.md) §2 and §11.
 
 ## Secret handling
 

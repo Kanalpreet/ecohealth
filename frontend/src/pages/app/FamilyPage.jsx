@@ -77,7 +77,12 @@ export function FamilyPage() {
           <AnimatePresence initial={false} mode="popLayout">
             {list.map((member) => (
               <motion.li key={member.id} {...cardMotion}>
-                <MemberCard member={member} routinesQuery={routines[member.id]} onEdit={() => setPanel({ open: true, member })} />
+                <MemberCard
+                  member={member}
+                  routinesQuery={routines[member.id]}
+                  onEdit={() => setPanel({ open: true, member })}
+                  onAddRoutine={() => setPanel({ open: true, member, focus: 'routines' })}
+                />
               </motion.li>
             ))}
           </AnimatePresence>
@@ -87,6 +92,7 @@ export function FamilyPage() {
       <MemberDrawer
         open={panel.open}
         member={panel.member ? list.find((m) => m.id === panel.member.id) || panel.member : null}
+        focus={panel.focus}
         onClose={() => setPanel({ open: false, member: null })}
       />
     </div>

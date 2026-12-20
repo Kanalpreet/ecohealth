@@ -5,8 +5,8 @@ title: "Heat stroke is an emergency"
 publisher: "National Disaster Management Authority (NDMA)"
 source_title: "Guidelines for Preparation of Action Plan - Prevention and Management of Heat Wave"
 year: 2019
-url: null
-url_verified: false
+url: "https://ndma.gov.in/sites/default/files/PDF/Guidelines/heatwaveguidelines.pdf"
+url_verified: true
 topics: [heat, emergency_signs]
 conditions: [none, elderly, children, heart_disease]
 audience: general

@@ -70,6 +70,9 @@ export default function MapView({ point, onPick, interactive = true, zoom = 12, 
         zoom: pointRef.current ? zoom : 3.6,
         interactive,
         attributionControl: false,
+        // Embedded in a scrolling page: let wheel / one-finger swipes scroll the page
+        // (zoom with Ctrl/⌘ + scroll, pan with two fingers); MapLibre shows the hint.
+        cooperativeGestures: true,
       })
     } catch (error) {
       // e.g. WebGL not available. Deferred so state isn't set during the effect itself.

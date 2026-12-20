@@ -31,11 +31,14 @@ Code: `backend/app/ai/`.
 
 ## 1. The agent graph (built in A3: `backend/app/ai/graph/`)
 
-> **Replaced in Phase 2 (section 12).** The API now uses the Supervisor + specialist graph in
-> `app/ai/agents/`. The A3 chain below stays in `app/ai/graph/` (its helpers are reused) but no
-> endpoint calls `run_advice()` any more.
+> **Replaced in Phase 2 (section 12) and removed.** The API uses the Supervisor + specialist
+> graph in `app/ai/agents/`. The A3 graph (`app/ai/graph/workflow.py`, its agent nodes, prompts
+> and unit test) was deleted during the pre-deployment cleanup; `app/ai/graph/` now only keeps
+> the shared pieces the active graphs use (`MemberInput`, `AdviceDeps`, `AdviceRun`,
+> `draft_problems`, `deterministic_problems`, `with_names`, `environment_summary`).
+> The description below is kept as history.
 
-> **Implemented (A3).** `run_advice()` in `app/ai/graph/workflow.py`: prepare (code) ->
+> **Implemented (A3, historical).** `run_advice()` in `app/ai/graph/workflow.py`: prepare (code) ->
 > Context analyst (tools `get_environment_summary`, `get_member_risk`, max 2 rounds) ->
 > Health knowledge (1-3 queries, A2 search tool, topics = top factors, conditions = member
 > conditions) -> Advisor (`AdviceDraft`, only retrieved source ids) -> Safety reviewer
@@ -600,3 +603,18 @@ gate (code: emergency words -> fixed "call 112" reply, no agents)
   not match the schema).
 - Demo: `backend\.venv\Scripts\python.exe scripts\chat_demo.py` (synthetic people, live data,
   Groq; rolled back) asks 4 questions and prints plan, agents, tools, answer and tokens.
+
+### Phase 4 additions
+
+- **Chat**: trip questions get the Activity Planner only when code finds a timing question
+  (`TIMING_PATTERN`: when, what time, morning, 6 am, ...); answers must not mention internal
+  names (specialist notes, tool results, passages, agent names): the writer prompt forbids it,
+  the verifier's code check sends such an answer back once, and `clean_internal_wording()`
+  removes lead-ins such as "According to the specialist notes," before the answer is shown.
+- **Alert sentence**: Very High / Dangerous hourly alerts may get ONE sentence from the
+  Research agent, checked by the safety filter and the Safety reviewer, max 20 per UTC day
+  (`app/services/proactive/ai_sentence.py`, [api-contract-phase4.md](api-contract-phase4.md)).
+- **Knowledge sources**: URLs verified 2026-12-09 for `cpcb_aqi`, `mohfw_air`, `ndma_heat`,
+  `ndma_cold`, `ladakh_advisory`. Still unverified: `imd_criteria` (heat and cold criteria are
+  separate IMD documents, but a source has one URL) and `wms_altitude` (journal/PubMed pages
+  block automated access).

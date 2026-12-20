@@ -17,6 +17,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.constants import (
+    ALERT_ACTION_URL_MAX_LENGTH,
     ALERT_BODY_MAX_LENGTH,
     ALERT_DEDUPE_KEY_MAX_LENGTH,
     ALERT_LEVELS,
@@ -167,6 +168,8 @@ def create_alert(
     member_ids: Sequence[uuid.UUID] = (),
     trip_id: uuid.UUID | None = None,
     dedupe_key: str | None = None,
+    action_url: str | None = None,
+    ai_written: bool = False,
 ) -> Alert | None:
     """Create ONE alert for a user. Returns None when an alert with the same dedupe_key
     already exists for that user (INSERT ... ON CONFLICT DO NOTHING: safe under concurrency).
@@ -184,6 +187,10 @@ def create_alert(
         raise ValueError(f"body must be 1-{ALERT_BODY_MAX_LENGTH} characters")
     if dedupe_key is not None and not (0 < len(dedupe_key) <= ALERT_DEDUPE_KEY_MAX_LENGTH):
         raise ValueError("invalid dedupe_key")
+    if action_url is not None and not (
+        action_url.startswith("/") and not action_url.startswith("//") and len(action_url) <= ALERT_ACTION_URL_MAX_LENGTH
+    ):
+        raise ValueError("action_url must be a same-site path")
     members = list(dict.fromkeys(member_ids))
     if len(members) > ALERT_MAX_MEMBER_IDS:
         raise ValueError("too many member_ids")
@@ -203,6 +210,7 @@ def create_alert(
         .values(
             user_id=user_id, type=alert_type, level=level, title=title, body=body,
             member_ids=members, trip_id=trip_id, dedupe_key=dedupe_key,
+            action_url=action_url, ai_written=ai_written,
         )
         .on_conflict_do_nothing(constraint=UNIQUE_DEDUPE)
         .returning(Alert.id)

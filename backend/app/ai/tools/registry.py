@@ -85,20 +85,37 @@ class StopArgs(BaseModel):
 
 
 class SearchArgs(BaseModel):
+    """Arguments of search_health_knowledge.
+
+    topics/conditions are only optional FILTERS, so the schema sent to the LLM accepts any
+    strings: Groq validates tool calls against the schema on its side and rejects the WHOLE
+    call for one invented value (e.g. "topics": ["air_quality", "exercise"]); its retries resend
+    the same conversation, so the Research agent then failed every time. Code keeps only the
+    known values (knowledge/config.py TOPICS / CONDITIONS) and drops the rest, which only widens
+    the search. A single string ("heat") is accepted too. The valid values are listed in the
+    field descriptions and the Research prompt.
+    """
+
     query: str = Field(min_length=3, max_length=200, description="Short English query, no names or places.")
-    # A single string is accepted too: models often send "topics": "heat", and Groq rejects a
-    # tool call whose arguments do not match the schema (the whole agent round would fail).
-    topics: list[kcfg.Topic] | kcfg.Topic | None = Field(default=None, description="Optional topic filter.")
-    conditions: list[kcfg.Condition] | kcfg.Condition | None = Field(default=None,
-                                                                     description="Optional: the member's conditions.")
+    topics: list[str] | str | None = Field(
+        default=None, description=f"Optional topic filter, only these values: {', '.join(kcfg.TOPICS)}.")
+    conditions: list[str] | str | None = Field(
+        default=None, description=f"Optional: the member's conditions, only these values: {', '.join(kcfg.CONDITIONS)}.")
     k: int = Field(default=3, ge=1, le=4, description="Number of passages.")
 
-    @field_validator("topics", "conditions")
+    @field_validator("topics", "conditions", mode="after")
     @classmethod
-    def as_list(cls, value: object) -> object:
-        if isinstance(value, str):
-            return [value]
-        return value[:4] if isinstance(value, list) else value
+    def known_values(cls, value: object, info) -> list[str] | None:
+        if value is None:
+            return None
+        allowed = kcfg.TOPICS if info.field_name == "topics" else kcfg.CONDITIONS
+        raw = [value] if isinstance(value, str) else list(value)
+        values = [part.strip().lower() for x in raw for part in str(x).split(",") if part.strip()]  # "a,b" too
+        keep = [v for v in values if v in allowed]
+        dropped = [v for v in values if v not in allowed]
+        if dropped:
+            logger.info("search_health_knowledge: ignored unknown %s %s", info.field_name, dropped[:4])
+        return list(dict.fromkeys(keep))[:4] or None  # nothing known left = no filter
 
 
 # ---------------------------------------------------------------------------

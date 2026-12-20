@@ -14,7 +14,7 @@ from ipaddress import IPv4Network, IPv6Network, ip_network
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, ValidationError, field_validator
+from pydantic import AliasChoices, Field, SecretStr, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # backend/app/core/config.py -> parents[2] is backend/
@@ -55,10 +55,14 @@ class Settings(BaseSettings):
         case_sensitive=False,  # APP_ENV in .env maps to the app_env attribute
         extra="ignore",  # unknown keys in .env (for future milestones) are ignored
         hide_input_in_errors=True,  # never echo raw values (e.g. passwords) in errors
+        populate_by_name=True,  # Settings(app_env=...) still works next to the env-var aliases
     )
 
     app_name: str = "EcoHealth API"
-    app_env: Literal["development", "test", "production"] = "development"
+    # Deploy mode, from APP_ENV (or ENVIRONMENT, same meaning; APP_ENV wins if both are set).
+    # production also forces the refresh cookie to SameSite=None; Secure (see cookie_secure).
+    app_env: Literal["development", "test", "production"] = Field(
+        default="development", validation_alias=AliasChoices("app_env", "environment"))
     debug: bool = False
     database_url: SecretStr  # required: no default
 
@@ -86,8 +90,11 @@ class Settings(BaseSettings):
     jwt_secret_key: SecretStr | None = None
     access_token_expire_minutes: int = Field(default=30, ge=1, le=24 * 60)
     refresh_token_expire_days: int = Field(default=7, ge=1, le=90)
-    refresh_cookie_secure: bool = False  # MUST be true in production (HTTPS)
-    refresh_cookie_samesite: Literal["lax", "strict", "none"] = "lax"
+    # APP_ENV/ENVIRONMENT=production forces the refresh cookie to SameSite=None; Secure (HTTPS,
+    # frontend and API on different domains) whatever the two settings below say; in
+    # development/test they are used as they are (localhost: Lax, not Secure).
+    refresh_cookie_secure: bool = False  # development only; production is always Secure
+    refresh_cookie_samesite: Literal["lax", "strict", "none"] = "lax"  # development only
     # The path the BROWSER uses for the auth endpoints. The frontend calls the API through a
     # same-origin /api proxy (Vite dev server / Vercel rewrite) that strips the prefix, so the
     # browser sees /api/auth/... even though FastAPI serves /auth/... (docs/frontend.md).
@@ -140,6 +147,27 @@ class Settings(BaseSettings):
     web_search_daily_limit: int = Field(default=10, ge=0, le=100)  # per user per UTC day
     web_search_cache_minutes: int = Field(default=60, ge=1, le=24 * 60)
 
+    # ---- Phase 4: hourly alerts and web push, see docs/api-contract-phase4.md ----
+    # Shared secret for POST /internal/run-alerts (header X-Cron-Secret). Unset -> the endpoint is off (503).
+    alerts_cron_secret: SecretStr | None = None
+    alerts_max_per_user_day: int = Field(default=6, ge=0, le=50)
+    alerts_ai_daily_limit: int = Field(default=20, ge=0, le=200)  # AI-written sentences, all users, per UTC day
+    alerts_batch_size: int = Field(default=20, ge=1, le=200)  # users loaded per batch
+    # VAPID keys for browser web push (scripts/generate_vapid_keys.py). Unset -> no pushes are sent.
+    vapid_public_key: str | None = None
+    vapid_private_key: SecretStr | None = None
+    vapid_subject: str = "mailto:admin@example.com"
+
+    @field_validator("alerts_cron_secret", "vapid_private_key", mode="before")
+    @classmethod
+    def blank_secret_means_unset(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("vapid_public_key", mode="before")
+    @classmethod
+    def blank_public_key_means_unset(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
     # ---- Health knowledge base / RAG (go A2), see docs/ai.md section 11 ----
     # Relative paths are resolved against backend/. Both folders are gitignored.
     knowledge_cards_dir: Path = Path("knowledge/cards")
@@ -184,7 +212,38 @@ class Settings(BaseSettings):
 
     @property
     def cors_origin_list(self) -> list[str]:
-        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+        return [origin.strip().rstrip("/") for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env == "production"
+
+    @property
+    def cookie_secure(self) -> bool:
+        """Secure flag of the refresh cookie (always on in production)."""
+        return True if self.is_production else self.refresh_cookie_secure
+
+    @property
+    def cookie_samesite(self) -> Literal["lax", "strict", "none"]:
+        """SameSite of the refresh cookie: None in production (cross-site frontend), else the setting."""
+        return "none" if self.is_production else self.refresh_cookie_samesite
+
+    @field_validator("app_env", mode="before")
+    @classmethod
+    def environment_lowercase(cls, value: object) -> object:
+        return value.strip().lower() if isinstance(value, str) else value
+
+    @field_validator("cors_origins")
+    @classmethod
+    def cors_origins_are_exact(cls, value: str) -> str:
+        # The API allows credentials (the refresh cookie): browsers refuse "*" with credentials,
+        # so every origin must be listed exactly (scheme + host [+ port], no path).
+        for origin in (o.strip() for o in value.split(",") if o.strip()):
+            if "*" in origin:
+                raise ValueError("CORS_ORIGINS must list exact origins (e.g. https://ecohealth.vercel.app), no '*'")
+            if not origin.startswith(("http://", "https://")):
+                raise ValueError(f"CORS_ORIGINS entry {origin!r} must start with http:// or https://")
+        return value
 
     @property
     def trusted_proxy_networks(self) -> tuple[IPNetwork, ...]:

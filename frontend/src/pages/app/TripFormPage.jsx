@@ -15,7 +15,7 @@ import { useToast } from '../../hooks/useToast'
 import { useTrip, useTripMutations } from '../../hooks/useTripsAlerts'
 import { cn } from '../../lib/cn'
 import { round2 } from '../../lib/geo'
-import { formatElevation, toTripBody, TRIP_TYPES, validateTrip } from '../../lib/trips'
+import { formatDateRange, formatElevation, toTripBody, TRIP_TYPES, validateTrip } from '../../lib/trips'
 
 const RouteMap = lazy(() => import('../../components/map/RouteMap'))
 
@@ -208,7 +208,8 @@ function TripForm({ initial, tripId, members }) {
                         </button>
                       </div>
                     </div>
-                    <div className="mt-3 grid grid-cols-2 gap-3">
+                    {/* auto-fit: two date fields side by side only when each has room for a full date (else the year was cut off). */}
+                    <div className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-3">
                       <Input label="Arrive" type="date" value={s.arrive_date} onChange={(e) => setStop(i, { arrive_date: e.target.value })} />
                       <Input label="Leave" type="date" value={s.leave_date} onChange={(e) => setStop(i, { leave_date: e.target.value })} />
                     </div>
@@ -234,12 +235,12 @@ function TripForm({ initial, tripId, members }) {
             <dd className="text-ink">{TRIP_TYPES.find((t) => t.value === v.trip_type)?.label}</dd>
             <dt className="text-muted">Dates</dt>
             <dd className="text-ink">
-              {v.start_date} → {v.end_date}
+              {formatDateRange(v.start_date, v.end_date)}
             </dd>
             <dt className="text-muted">Travellers</dt>
             <dd className="text-ink">{members.filter((mem) => v.member_ids.includes(mem.id)).map((mem) => mem.name).join(', ')}</dd>
             <dt className="text-muted">Route</dt>
-            <dd className="text-ink">{v.stops.map((s) => `${s.place} (${s.arrive_date} → ${s.leave_date})`).join(' → ')}</dd>
+            <dd className="text-ink">{v.stops.map((s) => `${s.place} (${formatDateRange(s.arrive_date, s.leave_date)})`).join(' → ')}</dd>
           </dl>
         )}
       </div>

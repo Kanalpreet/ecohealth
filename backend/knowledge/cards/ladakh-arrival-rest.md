@@ -5,8 +5,8 @@ title: "Arriving in Leh by air: rest and acclimatise"
 publisher: "UT Ladakh Department of Tourism / Health Department"
 source_title: "Advisory for tourists visiting Ladakh (acclimatisation)"
 year: null
-url: null
-url_verified: false
+url: "https://tourism.ladakh.gov.in/advisory"
+url_verified: true
 topics: [altitude, travel_general]
 conditions: [none, heart_disease, copd, asthma, elderly]
 audience: travellers

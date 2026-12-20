@@ -55,6 +55,9 @@ export default function RouteMap({ stops = [], className, fallback = null, label
         center: [INDIA_CENTER.lon, INDIA_CENTER.lat],
         zoom: 3.6,
         attributionControl: false,
+        // Embedded in a scrolling page: let wheel / one-finger swipes scroll the page
+        // (zoom with Ctrl/⌘ + scroll, pan with two fingers); MapLibre shows the hint.
+        cooperativeGestures: true,
       })
     } catch (error) {
       queueMicrotask(() => fail(error))
