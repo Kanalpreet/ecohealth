@@ -1,13 +1,16 @@
 import { useId, useState } from 'react'
-import { BookOpen, Check, ExternalLink, Info, RefreshCw, ShieldCheck, Sparkles, ThumbsDown, ThumbsUp, X } from 'lucide-react'
+import { Check, Info, RefreshCw, ShieldCheck, Sparkles, ThumbsDown, ThumbsUp, Workflow, X } from 'lucide-react'
 import { useAdviceFeedback } from '../../hooks/useAdvice'
 import { useToast } from '../../hooks/useToast'
 import { cn } from '../../lib/cn'
 import { factorLabel } from '../../lib/riskFormat'
+import { AgentActivity } from '../agent/AgentActivity'
+import { Drawer } from '../ui/Drawer'
 import { ErrorState } from '../ui/ErrorState'
 import { RiskBadge } from '../ui/RiskBadge'
 import { Skeleton } from '../ui/Skeleton'
 import { Spinner } from '../ui/Spinner'
+import { SourceList } from './SourceList'
 
 const FALLBACK_DISCLAIMER = 'EcoHealth is a risk-awareness tool, not medical advice and not a diagnosis.'
 const REFRESH_LIMIT_MESSAGE = "You've refreshed today's advice 3 times. You can refresh it again tomorrow."
@@ -109,30 +112,7 @@ function MemberAdvice({ card, name }) {
         </p>
       )}
 
-      {card.sources?.length > 0 && (
-        <div className="mt-auto border-t border-line pt-3">
-          <p className="flex items-center gap-1.5 text-xs font-semibold text-muted">
-            <BookOpen aria-hidden="true" size={13} /> Based on
-          </p>
-          {/* Publisher first (who said it), then the document as a link: easy to scan. */}
-          <ul className="mt-1.5 flex flex-col gap-1.5">
-            {card.sources.map((s) => (
-              <li key={`${s.title}-${s.publisher}`} className="text-xs leading-snug">
-                {s.publisher && <span className="block font-semibold text-ink">{s.publisher}</span>}
-                {s.url ? (
-                  <a href={s.url} target="_blank" rel="noopener noreferrer" className="text-accent underline underline-offset-2 hover:text-brand-hover">
-                    {s.title}
-                    <ExternalLink aria-hidden="true" size={11} className="ml-1 inline align-baseline" />
-                    <span className="sr-only"> (opens in a new tab)</span>
-                  </a>
-                ) : (
-                  <span className="text-muted">{s.title}</span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <SourceList sources={card.sources} className="mt-auto" />
     </li>
   )
 }
@@ -152,6 +132,7 @@ export function AdviceCard({ query, members, title = "Today's advice", loadingTe
   const refreshing = refresh?.isPending
   const refreshError = refresh?.error
   const nameOf = (card) => (members || []).find((m) => m.id === card.member_id)?.name || card.relation
+  const [stepsOpen, setStepsOpen] = useState(false)
 
   return (
     <section aria-labelledby={titleId} aria-busy={query.isLoading || refreshing || undefined} className="rounded-card border border-line bg-surface p-5 shadow-card sm:p-6">
@@ -237,8 +218,20 @@ export function AdviceCard({ query, members, title = "Today's advice", loadingTe
             </ul>
           )}
 
-          {/* A refresh keeps the id but clears feedback on the backend, so reset on generated_at too. */}
-          {advice.id && <AdviceFeedback key={`${advice.id}-${advice.generated_at}`} adviceId={advice.id} />}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {/* A refresh keeps the id but clears feedback on the backend, so reset on generated_at too. */}
+            {advice.id && <AdviceFeedback key={`${advice.id}-${advice.generated_at}`} adviceId={advice.id} />}
+            {/* The real agent steps behind this advice (stored trace events, replayed). */}
+            {advice.run_id && (
+              <button
+                type="button"
+                onClick={() => setStepsOpen(true)}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-pill px-4 text-sm font-semibold text-accent ring-1 ring-line hover:bg-subtle"
+              >
+                <Workflow aria-hidden="true" size={15} /> View AI steps
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -246,6 +239,15 @@ export function AdviceCard({ query, members, title = "Today's advice", loadingTe
         <Info aria-hidden="true" size={14} className="mt-0.5 shrink-0" />
         {advice?.disclaimer || FALLBACK_DISCLAIMER}
       </p>
+
+      <Drawer
+        open={stepsOpen}
+        onClose={() => setStepsOpen(false)}
+        title="How this advice was made"
+        description="The steps EcoHealth's AI agents took, in order."
+      >
+        {stepsOpen && advice?.run_id && <AgentActivity runId={advice.run_id} title="Steps the agents took" />}
+      </Drawer>
     </section>
   )
 }
