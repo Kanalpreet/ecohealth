@@ -4,9 +4,11 @@ import { ArrowLeft, ArrowRight, ArrowUpFromDot, CalendarDays, Check, ExternalLin
 import { AdviceCard } from '../../components/advice/AdviceCard'
 import { MapErrorBoundary } from '../../components/map/SafeMap'
 import { Button } from '../../components/ui/Button'
+import { EmptyState } from '../../components/ui/EmptyState'
 import { ErrorState } from '../../components/ui/ErrorState'
 import { ConfirmDialog } from '../../components/ui/Modal'
 import { RiskBadge } from '../../components/ui/RiskBadge'
+import { RiskLegend } from '../../components/ui/RiskLegend'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { Spinner } from '../../components/ui/Spinner'
 import { useTripAdvice } from '../../hooks/useAdvice'
@@ -150,8 +152,17 @@ export function TripDetailPage() {
         <ArrowLeft aria-hidden="true" size={16} /> All trips
       </Link>
       {trip.isLoading && <Skeleton className="h-40 w-full" />}
-      {trip.isError && (
-        <ErrorState title={trip.error?.status === 404 ? 'Trip not found' : "This trip didn't load"} error={trip.error} onRetry={() => trip.refetch()} />
+      {/* 404: a plain "not found" with a way back (retrying can't help, and no error reference). */}
+      {trip.isError && trip.error?.status === 404 && (
+        <EmptyState
+          icon={Plane}
+          title="Trip not found"
+          description="This trip doesn't exist or was deleted."
+          action={<Button to="/trips">Back to trips</Button>}
+        />
+      )}
+      {trip.isError && trip.error?.status !== 404 && (
+        <ErrorState title="This trip didn't load" error={trip.error} onRetry={() => trip.refetch()} />
       )}
 
       {t && (
@@ -247,14 +258,16 @@ export function TripDetailPage() {
 
               <div className="grid gap-6 lg:grid-cols-2">
                 <Card title="Traveller risk" icon={Users}>
-                  <ul className="grid gap-3 sm:grid-cols-2">
+                  {/* One per row: two columns inside this half-width card cut the badges off ("Very Hi…"). */}
+                  <ul className="flex flex-col gap-2">
                     {p.travellers.map((tr) => (
-                      <li key={tr.member_id} className="flex items-center justify-between gap-2 rounded-card bg-subtle p-3 ring-1 ring-line ring-inset">
-                        <span className="font-semibold text-ink">{name(tr.member_id)}</span>
+                      <li key={tr.member_id} className="flex flex-wrap items-center justify-between gap-2 rounded-card bg-subtle p-3 ring-1 ring-line ring-inset">
+                        <span className="min-w-0 truncate font-semibold text-ink">{name(tr.member_id)}</span>
                         <RiskBadge level={tr.level} score={tr.score} size="sm" />
                       </li>
                     ))}
                   </ul>
+                  <RiskLegend className="mt-4" />
                   <h3 className="mt-5 text-sm font-bold text-ink">By stop</h3>
                   <ul className="mt-2 flex flex-col gap-2">
                     {p.stops.map((s, i) => (

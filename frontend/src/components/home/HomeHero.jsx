@@ -10,7 +10,7 @@ import { Button } from '../ui/Button'
 import { Modal } from '../ui/Modal'
 import { HeroCard } from './HeroCard'
 
-const TICKS = ['Personalized Risk', 'Real-time Alerts', 'Home & Travel Mode']
+const TICKS = ['Personalized Risk', 'Safe-Hour Alerts', 'Home & Travel Mode']
 
 export function HomeHero() {
   const reduce = usePrefersReducedMotion()

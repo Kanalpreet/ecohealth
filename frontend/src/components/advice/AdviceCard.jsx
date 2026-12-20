@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { BookOpen, Check, ExternalLink, Info, Lightbulb, RefreshCw, ThumbsDown, ThumbsUp, X } from 'lucide-react'
+import { BookOpen, Check, ExternalLink, Info, RefreshCw, ShieldCheck, Sparkles, ThumbsDown, ThumbsUp, X } from 'lucide-react'
 import { useAdviceFeedback } from '../../hooks/useAdvice'
 import { useToast } from '../../hooks/useToast'
 import { cn } from '../../lib/cn'
@@ -48,16 +48,26 @@ function AdviceFeedback({ adviceId }) {
   )
 }
 
-/** "Do" (green check) or "Don't" (red cross) list; the heading carries the meaning, not only colour. */
-function AdviceList({ title, items, icon: Icon, iconClass }) {
+/**
+ * "Do" (green check) or "Don't" (red cross) list in a tinted panel. Stacked, full width:
+ * side-by-side columns inside a half-width card made every line wrap after 2-3 words.
+ * The heading carries the meaning, not only colour.
+ */
+function AdviceList({ title, items, icon: Icon, tone }) {
   if (!items?.length) return null
+  const styles = tone === 'do'
+    ? { panel: 'bg-success-soft ring-success/20', head: 'text-success', icon: 'text-success' }
+    : { panel: 'bg-danger-soft ring-danger/20', head: 'text-danger', icon: 'text-danger' }
   return (
-    <div>
-      <h4 className="text-sm font-bold text-ink">{title}</h4>
-      <ul className="mt-1.5 flex flex-col gap-1.5">
+    <div className={cn('rounded-control p-3 ring-1 ring-inset', styles.panel)}>
+      <h4 className={cn('flex items-center gap-1.5 text-sm font-bold', styles.head)}>
+        <Icon aria-hidden="true" size={16} strokeWidth={2.75} />
+        {title}
+      </h4>
+      <ul className="mt-2 flex flex-col gap-1.5">
         {items.map((item) => (
           <li key={item} className="flex items-start gap-2 text-sm text-ink">
-            <Icon aria-hidden="true" size={16} strokeWidth={2.5} className={cn('mt-0.5 shrink-0', iconClass)} />
+            <span aria-hidden="true" className={cn('mt-2 size-1.5 shrink-0 rounded-full bg-current', styles.icon)} />
             {item}
           </li>
         ))}
@@ -69,7 +79,7 @@ function AdviceList({ title, items, icon: Icon, iconClass }) {
 /** One family member / traveller: name, level, Do / Don't lists (or plain actions), why, sources. */
 function MemberAdvice({ card, name }) {
   return (
-    <li className="flex flex-col gap-3 rounded-card bg-subtle p-4 ring-1 ring-line ring-inset">
+    <li className="flex flex-col gap-3 rounded-card bg-surface p-4 ring-1 ring-line ring-inset">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-bold text-ink">{name}</h3>
         <RiskBadge level={card.level} score={card.score} size="sm" />
@@ -77,9 +87,9 @@ function MemberAdvice({ card, name }) {
       {card.top_factors?.length > 0 && <p className="text-xs text-muted">Main factors: {card.top_factors.map(factorLabel).join(', ')}</p>}
 
       {card.dos?.length || card.donts?.length ? (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <AdviceList title="Do" items={card.dos} icon={Check} iconClass="text-success" />
-          <AdviceList title="Don't" items={card.donts} icon={X} iconClass="text-danger" />
+        <div className="flex flex-col gap-2.5">
+          <AdviceList title="Do" items={card.dos} icon={Check} tone="do" />
+          <AdviceList title="Don't" items={card.donts} icon={X} tone="dont" />
         </div>
       ) : (
         <ul className="flex flex-col gap-2">
@@ -93,30 +103,31 @@ function MemberAdvice({ card, name }) {
       )}
 
       {card.why && (
-        <p className="text-sm text-ink">
+        <p className="border-l-2 border-line-strong/40 pl-3 text-sm text-ink">
           <span className="font-semibold">Why: </span>
           {card.why}
         </p>
       )}
 
       {card.sources?.length > 0 && (
-        <div className="text-xs text-muted">
-          <p className="flex items-center gap-1 font-semibold">
-            <BookOpen aria-hidden="true" size={13} /> Sources
+        <div className="mt-auto border-t border-line pt-3">
+          <p className="flex items-center gap-1.5 text-xs font-semibold text-muted">
+            <BookOpen aria-hidden="true" size={13} /> Based on
           </p>
-          <ul className="mt-1 flex flex-col gap-0.5">
+          {/* Publisher first (who said it), then the document as a link: easy to scan. */}
+          <ul className="mt-1.5 flex flex-col gap-1.5">
             {card.sources.map((s) => (
-              <li key={`${s.title}-${s.publisher}`}>
+              <li key={`${s.title}-${s.publisher}`} className="text-xs leading-snug">
+                {s.publisher && <span className="block font-semibold text-ink">{s.publisher}</span>}
                 {s.url ? (
-                  <a href={s.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-accent underline underline-offset-2 hover:text-brand-hover">
+                  <a href={s.url} target="_blank" rel="noopener noreferrer" className="text-accent underline underline-offset-2 hover:text-brand-hover">
                     {s.title}
-                    <ExternalLink aria-hidden="true" size={11} />
+                    <ExternalLink aria-hidden="true" size={11} className="ml-1 inline align-baseline" />
                     <span className="sr-only"> (opens in a new tab)</span>
                   </a>
                 ) : (
-                  <span>{s.title}</span>
+                  <span className="text-muted">{s.title}</span>
                 )}
-                {s.publisher && <span> · {s.publisher}</span>}
               </li>
             ))}
           </ul>
@@ -146,10 +157,16 @@ export function AdviceCard({ query, members, title = "Today's advice", loadingTe
     <section aria-labelledby={titleId} aria-busy={query.isLoading || refreshing || undefined} className="rounded-card border border-line bg-surface p-5 shadow-card sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id={titleId} className="flex flex-wrap items-center gap-2 text-h3 font-bold text-ink">
-          <Lightbulb aria-hidden="true" size={20} className="text-accent" />
+          <Sparkles aria-hidden="true" size={20} className="text-accent" />
           {title}
           {advice?.source === 'template' && (
             <span className="rounded-pill bg-subtle px-2.5 py-0.5 text-xs font-semibold text-muted ring-1 ring-line ring-inset">Standard advice</span>
+          )}
+          {advice?.source === 'ai' && (
+            <span className="inline-flex items-center gap-1 rounded-pill bg-brand-soft px-2.5 py-0.5 text-xs font-semibold text-brand-hover">
+              <ShieldCheck aria-hidden="true" size={13} />
+              AI-written, safety-checked
+            </span>
           )}
         </h2>
         {refresh && advice && (

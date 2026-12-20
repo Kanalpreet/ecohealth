@@ -3,7 +3,7 @@ import { conditionLabel, formatDays, formatTime, initialOf, nearestSensitivity, 
 import { Skeleton } from '../ui/Skeleton'
 
 /** One family member: avatar, name, age, "You" badge or relation, conditions, routines, Edit. */
-export function MemberCard({ member, routinesQuery, onEdit }) {
+export function MemberCard({ member, routinesQuery, onEdit, onAddRoutine = onEdit }) {
   const routines = routinesQuery?.data || []
   const sensitivity = nearestSensitivity(member.sensitivity)
   return (
@@ -31,21 +31,27 @@ export function MemberCard({ member, routinesQuery, onEdit }) {
         <button
           type="button"
           onClick={onEdit}
-          className="flex size-11 shrink-0 items-center justify-center rounded-control text-muted ring-1 ring-line hover:bg-subtle hover:text-ink"
-          aria-label={`Edit ${member.name}`}
+          className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-control px-3 text-sm font-semibold text-ink ring-1 ring-line hover:bg-subtle"
         >
-          <Pencil aria-hidden="true" size={16} />
+          <Pencil aria-hidden="true" size={15} />
+          Edit<span className="sr-only"> {member.name}</span>
         </button>
       </div>
 
       <div className="border-t border-line pt-3">
-        <p className="text-xs font-semibold tracking-wide text-muted uppercase">Routines ({routines.length})</p>
+        <p className="text-xs font-semibold tracking-wide text-muted uppercase">Routines{routinesQuery?.isSuccess ? ` (${routines.length})` : ''}</p>
         {routinesQuery?.isLoading ? (
           <Skeleton className="mt-2 h-8 w-2/3" />
         ) : routinesQuery?.isError ? (
           <p className="mt-2 text-sm text-danger">Routines didn't load.</p>
         ) : routines.length === 0 ? (
-          <p className="mt-2 text-sm text-muted">No routines yet.</p>
+          <p className="mt-2 text-sm text-muted">
+            No routines yet.{' '}
+            <button type="button" onClick={onAddRoutine} className="font-semibold text-accent underline-offset-4 hover:underline">
+              Add one<span className="sr-only"> for {member.name}</span>
+            </button>{' '}
+            to check a regular walk or commute against the forecast.
+          </p>
         ) : (
           <ul className="mt-2 flex flex-wrap gap-2">
             {routines.map((r) => (

@@ -18,7 +18,7 @@ import { Spinner } from './Spinner'
  * { name, state, district, country, lat, lon, elevation_m, kind }.
  * If the endpoint is missing or fails, a short friendly message is shown (`unavailableHint`).
  */
-export function PlaceSearch({ label, labelHidden = false, placeholder = 'Search a city, town or place in India', onSelect, showElevation = false, unavailableHint, className }) {
+export function PlaceSearch({ label, labelHidden = false, placeholder = 'Search a place in India', onSelect, showElevation = false, unavailableHint, className }) {
   const id = useId()
   const listId = `${id}-list`
   const [text, setText] = useState('')

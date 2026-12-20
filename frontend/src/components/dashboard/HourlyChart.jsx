@@ -18,23 +18,49 @@ const BANDS = [
 const BAND_TICKS = BANDS.map((b) => (b.from + b.to) / 2)
 const bandLabel = (v) => BANDS.find((b) => (b.from + b.to) / 2 === v)?.label || ''
 
+const LEVEL_DOT = { Low: '#16a34a', Moderate: '#eab308', High: '#f97316', 'Very High': '#dc2626', Dangerous: '#9333ea' }
+
 function ChartTooltip({ active, payload }) {
   if (!active || !payload?.length) return null
   const d = payload[0].payload
   return (
     <div className="rounded-control border border-line bg-surface px-3 py-2 text-xs shadow-raised">
       <p className="font-semibold text-ink">{d.label}</p>
-      <p className="text-ink">
-        Score {d.score} · {d.level}
+      <p className="mt-0.5 flex items-center gap-1.5 text-ink">
+        <span className="size-2.5 rounded-full" style={{ background: LEVEL_DOT[d.level] || '#94a3b8' }} />
+        Risk {d.score}/100 · {d.level}
       </p>
     </div>
+  )
+}
+
+/** Plain-words key under the chart (Recharts draws no legend for bands or reference areas). */
+function ChartKey({ showSafe, showNow }) {
+  return (
+    <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+      <li className="flex items-center gap-1.5">
+        <span className="h-0.5 w-5 rounded-full bg-[#14532d]" /> Hour-by-hour risk
+      </li>
+      {showSafe && (
+        <li className="flex items-center gap-1.5">
+          <span className="h-3 w-4 rounded-sm border border-dashed border-[#15803d] bg-[#86d29e]/50" /> Safer time to go out
+        </li>
+      )}
+      {showNow && (
+        <li className="flex items-center gap-1.5">
+          <span className="h-3 w-0 border-l-2 border-dashed border-[#10241a]" /> Now
+        </li>
+      )}
+      <li>Background colour = risk level</li>
+    </ul>
   )
 }
 
 /** points: [{ index, label, score, level }]; safeRanges: [{ from, to }] indices; nowIndex: number | null */
 export default function HourlyChart({ points, safeRanges = [], nowIndex = null }) {
   return (
-    <div aria-hidden="true" className="h-72 w-full">
+    <div aria-hidden="true">
+    <div className="h-72 w-full">
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart data={points} margin={{ top: 8, right: 12, bottom: 4, left: 4 }}>
           {BANDS.map((b) => (
@@ -48,7 +74,8 @@ export default function HourlyChart({ points, safeRanges = [], nowIndex = null }
             dataKey="index"
             type="number"
             domain={[0, Math.max(points.length - 1, 1)]}
-            ticks={points.filter((p) => p.index % 3 === 0).map((p) => p.index)}
+            // Every 6 hours: 3-hour ticks overlapped on 375 px phones.
+            ticks={points.filter((p) => p.index % 6 === 0).map((p) => p.index)}
             tickFormatter={(i) => points[i]?.short || ''}
             tick={{ fontSize: 11, fill: '#4a5d52' }}
             tickLine={false}
@@ -67,9 +94,20 @@ export default function HourlyChart({ points, safeRanges = [], nowIndex = null }
           {nowIndex !== null && (
             <ReferenceLine x={nowIndex} stroke="#10241a" strokeDasharray="4 3" label={{ value: 'Now', position: 'insideTopLeft', fill: '#10241a', fontSize: 11 }} />
           )}
-          <Area type="monotone" dataKey="score" stroke="#14532d" strokeWidth={2.5} fill="#14532d" fillOpacity={0.12} isAnimationActive={false} />
+          {/* No fill under the line: a tint over the coloured bands made them look brown. */}
+          <Area
+            type="monotone"
+            dataKey="score"
+            stroke="#14532d"
+            strokeWidth={2.5}
+            fill="none"
+            activeDot={{ r: 5, fill: '#14532d', stroke: '#ffffff', strokeWidth: 2 }}
+            isAnimationActive={false}
+          />
         </AreaChart>
       </ResponsiveContainer>
+    </div>
+    <ChartKey showSafe={safeRanges.length > 0} showNow={nowIndex !== null} />
     </div>
   )
 }

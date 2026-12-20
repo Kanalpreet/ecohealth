@@ -51,11 +51,11 @@ export function relationLabel(relation) {
 export const HEALTH_NOTES_MAX = 300
 
 export const SENSITIVITY_STEPS = [
-  { value: 0.5, label: 'Much lower', hint: 'Feels effects much later than most (score × 0.5)' },
-  { value: 0.75, label: 'Lower', hint: 'Feels effects later than most (score × 0.75)' },
-  { value: 1.0, label: 'Typical', hint: 'Default (score × 1.0)' },
-  { value: 1.5, label: 'Higher', hint: 'Feels effects sooner than most (score × 1.5)' },
-  { value: 2.0, label: 'Much higher', hint: 'Feels effects much sooner than most (score × 2.0)' },
+  { value: 0.5, label: 'Much lower', hint: 'Feels the effects much later than most people. Risk scores are halved.' },
+  { value: 0.75, label: 'Lower', hint: 'Feels the effects a bit later than most people. Risk scores are a quarter lower.' },
+  { value: 1.0, label: 'Typical', hint: 'Most people. Risk scores are not adjusted.' },
+  { value: 1.5, label: 'Higher', hint: 'Feels the effects sooner than most people. Risk scores are 50% higher.' },
+  { value: 2.0, label: 'Much higher', hint: 'Feels the effects much sooner than most people. Risk scores are doubled.' },
 ]
 
 /** Closest step to a stored value (values set elsewhere, e.g. 1.2, are shown on the nearest step). */

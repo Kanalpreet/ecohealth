@@ -4,7 +4,9 @@ import { CountUp } from '../ui/CountUp'
 import { InteractiveCard } from '../ui/InteractiveCard'
 import { RiskBadge } from '../ui/RiskBadge'
 import { SafeHoursBar } from '../ui/SafeHoursBar'
+import { cn } from '../../lib/cn'
 import { conditionLabel, formatTime, initialOf } from '../../lib/family'
+import { riskLevel } from '../../lib/risk'
 import { factorLabel, formatWindow, windowToSegment } from '../../lib/riskFormat'
 
 /**
@@ -19,9 +21,12 @@ export function FamilyRiskCard({ card, member, routines = [], timezone }) {
     return times.length ? `${activity} ${times.join(', ')}` : activity
   })
   const conditions = member?.conditions || []
+  const level = riskLevel(card.level)
 
   return (
-    <InteractiveCard as="article" drag={false} className="flex h-full flex-col gap-4 rounded-card border border-line bg-surface p-5 shadow-card">
+    <InteractiveCard as="article" drag={false} className="relative flex h-full flex-col gap-4 overflow-hidden rounded-card border border-line bg-surface p-5 pt-6 shadow-card">
+      {/* Level-coloured strip: the card's level is visible at a glance when scanning several people. */}
+      <span aria-hidden="true" className={cn('absolute inset-x-0 top-0 h-1.5', level ? level.solidClass : 'bg-line')} />
       <div className="flex items-start gap-3">
         <span aria-hidden="true" className="flex size-11 shrink-0 items-center justify-center rounded-full bg-brand-soft text-lg font-extrabold text-brand-hover">
           {initialOf(card.name)}
@@ -37,7 +42,10 @@ export function FamilyRiskCard({ card, member, routines = [], timezone }) {
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-4xl font-extrabold tracking-tight text-ink">
           <CountUp value={card.score} />
-          <span className="sr-only"> out of 100</span>
+          <span className="ml-0.5 text-base font-semibold text-muted">
+            <span aria-hidden="true">/100</span>
+            <span className="sr-only"> out of 100</span>
+          </span>
         </p>
         <RiskBadge level={card.level} />
       </div>

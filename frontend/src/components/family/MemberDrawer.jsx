@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import { useMemberMutations } from '../../hooks/useFamily'
 import { useToast } from '../../hooks/useToast'
@@ -16,13 +16,29 @@ import { RoutineEditor } from './RoutineEditor'
  * the backend found in "Other health information" are offered (Confirm / Dismiss).
  * The user's own "self" member can't be removed.
  */
-export function MemberDrawer({ open, member, onClose }) {
+export function MemberDrawer({ open, member, focus, onClose }) {
   const { toast } = useToast()
   const m = useMemberMutations()
   const [created, setCreated] = useState(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [suggestFor, setSuggestFor] = useState(null) // saved member with condition_suggestions
   const current = member || created
+  const routinesRef = useRef(null)
+
+  // Opened from a card's "Add one" (routines) link: jump past the details form to Routines.
+  useEffect(() => {
+    if (!open || focus !== 'routines') return undefined
+    // Scroll only the drawer's own scroll area (scrollIntoView also moved its header away).
+    // Runs after the open animation, and jumps instantly: a smooth scroll was cut short
+    // on the mobile bottom sheet while it was still sliding up.
+    const t = setTimeout(() => {
+      const el = routinesRef.current
+      let box = el?.parentElement
+      while (box && !/(auto|scroll)/.test(getComputedStyle(box).overflowY)) box = box.parentElement
+      if (el && box) box.scrollTo({ top: el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 16 })
+    }, 450)
+    return () => clearTimeout(t)
+  }, [open, focus])
 
   function close() {
     setCreated(null)
@@ -82,7 +98,7 @@ export function MemberDrawer({ open, member, onClose }) {
 
         {current && (
           <>
-            <div className="border-t border-line pt-6">
+            <div ref={routinesRef} className="scroll-mt-4 border-t border-line pt-6">
               <RoutineEditor memberId={current.id} memberName={current.name} />
             </div>
             {!current.is_self && (

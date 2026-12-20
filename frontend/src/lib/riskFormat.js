@@ -161,7 +161,11 @@ export function safeRanges(points, windows = []) {
         const t = new Date(p.time).getTime()
         return t >= start && t < end
       })
-      return inside.length ? { from: inside[0].index, to: inside[inside.length - 1].index } : null
+      // Each point stands for the hour that starts at it, so the shaded area runs to the
+      // START of the next hour (else a 1-hour window had zero width and was not drawn).
+      if (!inside.length) return null
+      const last = inside[inside.length - 1].index
+      return { from: inside[0].index, to: Math.min(last + 1, points.length - 1) }
     })
     .filter(Boolean)
 }

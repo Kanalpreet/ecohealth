@@ -261,8 +261,14 @@ function FamilyStep({ onDone, onBack }) {
 /** /onboarding: Account (done) -> About you (self member) -> Family (optional) -> Home area (PATCH /me). */
 export function OnboardingPage() {
   useDocumentTitle('Set up')
-  const [step, setStep] = useState(1)
+  const [step, setStepState] = useState(1)
   const enter = useMotionSafe(PAGE_ENTER)
+  // The Continue / Back buttons sit at the bottom of long forms: start each step at the top,
+  // so people see the new step's title instead of landing in the middle of its form.
+  const setStep = (next) => {
+    setStepState(next)
+    window.scrollTo({ top: 0 })
+  }
   return (
     <div className="min-h-dvh px-gutter py-6 sm:px-6">
       <header className="mx-auto flex max-w-4xl items-center">
