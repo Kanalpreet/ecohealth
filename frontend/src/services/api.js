@@ -593,3 +593,153 @@ export function getTripAdvice(tripId) {
 export function sendAdviceFeedback(adviceId, useful) {
   return request(`/advice/${encodeURIComponent(adviceId)}/feedback`, { method: 'POST', body: { useful } })
 }
+
+// ---------------------------------------------------------------------------
+// Agent runs (docs/api-contract-phase2.md). Every AI answer or advice is an agent run
+// with short, human-readable trace events (agent names already mapped to member names).
+// ---------------------------------------------------------------------------
+
+/** GET /agent/runs/{id} -> Run { id, kind, status, plan, agents_used, started_at, finished_at, events: Event[] } */
+export function getRun(runId) {
+  return request(`/agent/runs/${encodeURIComponent(runId)}`)
+}
+
+/** One SSE message block ("event: x\ndata: {...}") -> { event, data } (data parsed as JSON). */
+function parseSseBlock(block) {
+  let event = 'message'
+  const data = []
+  for (const line of block.split('\n')) {
+    if (line.startsWith('event:')) event = line.slice(6).trim()
+    else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''))
+  }
+  if (!data.length) return null
+  try {
+    return { event, data: JSON.parse(data.join('\n')) }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * GET /agent/runs/{id}/stream (Server-Sent Events), read with fetch + a streaming reader.
+ * The browser EventSource API can't send our Authorization header, so it is not used.
+ * Calls onEvent(Event) for every trace event as it arrives (a finished run replays all of
+ * them), and resolves to the `done` payload { status } ("done" | "fallback" | "failed", or
+ * "running" when the server's 5-minute stream limit was reached). One refresh-and-retry on
+ * 401, like every other call. Abort with `signal` (rejects with an AbortError).
+ */
+export async function streamRun(runId, { onEvent, signal } = {}) {
+  const path = `${API_BASE}/agent/runs/${encodeURIComponent(runId)}/stream`
+  const open = async () => {
+    const headers = { Accept: 'text/event-stream' }
+    if (accessToken) headers.Authorization = `Bearer ${accessToken}`
+    try {
+      return await fetch(path, { headers, credentials: 'same-origin', signal, cache: 'no-store' })
+    } catch (error) {
+      if (error?.name === 'AbortError') throw error
+      throw new ApiError({ status: 0, code: ErrorCode.NETWORK, message: MESSAGES.network })
+    }
+  }
+
+  let response = await open()
+  if (response.status === 401) {
+    try {
+      await refreshSession()
+    } catch (error) {
+      if (error instanceof ApiError && error.code === ErrorCode.UNAUTHORIZED) sessionExpiredHandler?.()
+      throw error
+    }
+    response = await open()
+  }
+  if (!response.ok) throw await toApiError(response)
+  if (!response.body) throw new ApiError({ status: 0, code: ErrorCode.SERVER, message: MESSAGES.server })
+
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = ''
+  let done = null
+  try {
+    for (;;) {
+      const { value, done: finished } = await reader.read()
+      if (finished) break
+      buffer += value.replace(/\r\n/g, '\n')
+      let end
+      while ((end = buffer.indexOf('\n\n')) >= 0) {
+        const message = parseSseBlock(buffer.slice(0, end))
+        buffer = buffer.slice(end + 2)
+        if (!message) continue
+        if (message.event === 'done') done = message.data
+        else if (message.event === 'event') onEvent?.(message.data)
+      }
+    }
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error
+    throw new ApiError({ status: 0, code: ErrorCode.NETWORK, message: MESSAGES.network })
+  } finally {
+    reader.releaseLock?.()
+  }
+  return done
+}
+
+// ---------------------------------------------------------------------------
+// Chat assistant (docs/api-contract-phase3.md)
+//
+// Message: { id, role: "user"|"assistant", content, run_id | null,
+//   sources: [{ title, publisher, url | null }],
+//   memory_suggestions: [{ member_id | null, member_name | null, text }],
+//   web_sources: [{ title, url, published_date }],
+//   calendar_suggestions: [{ title, start, end, note }], created_at }
+// ---------------------------------------------------------------------------
+
+/** GET /chat/conversations -> [{ id, title, updated_at }] (latest 20, newest first). */
+export function listConversations() {
+  return request('/chat/conversations')
+}
+
+/** POST /chat/conversations  body: { title? } -> 201 { id, title, created_at }. */
+export function createConversation(title) {
+  return request('/chat/conversations', { method: 'POST', body: title ? { title } : {} })
+}
+
+/** GET /chat/conversations/{id} -> { id, title, messages: Message[] } (oldest first). */
+export function getConversation(conversationId) {
+  return request(`/chat/conversations/${encodeURIComponent(conversationId)}`)
+}
+
+/** DELETE /chat/conversations/{id} -> 204. */
+export function deleteConversation(conversationId) {
+  return request(`/chat/conversations/${encodeURIComponent(conversationId)}`, { method: 'DELETE' })
+}
+
+/**
+ * POST /chat/conversations/{id}/messages  body: { content (1-1000) } -> 202 { message_id, run_id }.
+ * The reply is saved when the run finishes: follow it with streamRun(run_id), then reload.
+ * 404 = no family members; 409 = no home location; 429 = daily limit (Retry-After).
+ */
+export function sendChatMessage(conversationId, content) {
+  return request(`/chat/conversations/${encodeURIComponent(conversationId)}/messages`, { method: 'POST', body: { content } })
+}
+
+/** GET /chat/usage -> { used, limit, resets_at }. */
+export function getChatUsage() {
+  return request('/chat/usage')
+}
+
+/** POST /memory  body: { member_id?, text, source? } -> 201 item. Only after the user confirms. */
+export function saveMemory({ member_id = null, text, source = 'chat' }) {
+  return request('/memory', { method: 'POST', body: { member_id, text, source } })
+}
+
+/**
+ * POST /calendar/ics  body: { title, start, end, note? } -> a .ics file (Blob). Nothing is stored
+ * and no calendar service is contacted; the browser just downloads the file.
+ */
+export async function downloadCalendarEvent(event) {
+  const body = { title: event.title, start: event.start, end: event.end, note: event.note || undefined }
+  let response = await send('/calendar/ics', { method: 'POST', body })
+  if (response.status === 401) {
+    await refreshSession()
+    response = await send('/calendar/ics', { method: 'POST', body })
+  }
+  if (!response.ok) throw await toApiError(response)
+  return response.blob()
+}

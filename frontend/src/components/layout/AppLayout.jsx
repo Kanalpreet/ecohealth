@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { motion } from 'motion/react'
-import { Bell, ChevronUp, LayoutDashboard, LogOut, MapPin, MapPinned, Plane, Settings, Users } from 'lucide-react'
+import { Bell, ChevronUp, LayoutDashboard, LogOut, MapPin, MapPinned, MessageCircle, Plane, Settings, Users } from 'lucide-react'
 import { useAuth } from '../../hooks/useAuth'
 import { useMotionSafe } from '../../hooks/useMotionSafe'
 import { cn } from '../../lib/cn'
@@ -15,13 +15,14 @@ import { Logo } from '../public/Logo'
 const NAV = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/family', label: 'Family', icon: Users },
+  { to: '/chat', label: 'Ask EcoHealth', short: 'Ask', icon: MessageCircle },
   { to: '/map', label: 'Risk Map', short: 'Map', icon: MapPinned },
   { to: '/trips', label: 'Trips', icon: Plane },
   { to: '/alerts', label: 'Alerts', icon: Bell },
   { to: '/settings', label: 'Settings', icon: Settings },
 ]
 // Mobile tab bar: five destinations; Settings is the gear in the mobile topbar.
-const TABS = NAV.filter((n) => ['/dashboard', '/family', '/map', '/trips', '/alerts'].includes(n.to))
+const TABS = NAV.filter((n) => ['/dashboard', '/family', '/chat', '/map', '/trips', '/alerts'].includes(n.to))
 
 /**
  * Topbar bell: number of alerts newer than the last visit to /alerts on this device
@@ -202,7 +203,7 @@ export function AppLayout() {
 
       {/* ---- Mobile bottom tab bar ---- */}
       <nav aria-label="App" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
-        <ul className="grid grid-cols-5">
+        <ul className="grid grid-cols-6">
           {TABS.map((item) => {
             const Icon = item.icon
             return (
