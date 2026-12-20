@@ -276,13 +276,6 @@ Run `alembic upgrade head` against the database whenever the schema changes.
 
 </details>
 
-## Team
-
-| Contributor | Responsibility |
-|---|---|
-| [Kanalpreet Kaur](https://github.com/Kanalpreet) | Backend & AI Engineering |
-| Lovepreet Saini | Frontend Development & Design |
-
 ## Disclaimer
 
 EcoHealth is an environmental health awareness platform, not a medical service. Its risk scores
