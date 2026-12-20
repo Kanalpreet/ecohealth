@@ -1,20 +1,17 @@
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import { Link } from 'react-router'
-import { ArrowRight, CircleCheck, Play } from 'lucide-react'
+import { ArrowRight, CircleCheck } from 'lucide-react'
 import { usePrefersReducedMotion } from '../../hooks/useMotionSafe'
 import { useAirClearing } from '../../hooks/useAirClearing'
 import { cn } from '../../lib/cn'
 import { AirBackground } from '../air/AirBackground'
 import { ParticleField } from '../air/ParticleField'
-import { Button } from '../ui/Button'
-import { Modal } from '../ui/Modal'
 import { HeroCard } from './HeroCard'
 
 const TICKS = ['Personalized Risk', 'Safe-Hour Alerts', 'Home & Travel Mode']
 
 export function HomeHero() {
   const reduce = usePrefersReducedMotion()
-  const [demoOpen, setDemoOpen] = useState(false)
   const heroRef = useRef(null)
   const particlesRef = useRef(null)
   const hazeRef = useRef(null)
@@ -64,14 +61,6 @@ export function HomeHero() {
               Get Started
               <ArrowRight aria-hidden="true" size={20} />
             </Link>
-            <Button
-              variant="secondary"
-              icon={Play}
-              onClick={() => setDemoOpen(true)}
-              className="min-h-12 rounded-pill px-7 text-base ring-0"
-            >
-              Watch Demo
-            </Button>
           </div>
           <ul className="flex flex-wrap gap-x-6 gap-y-2">
             {TICKS.map((tick) => (
@@ -87,23 +76,6 @@ export function HomeHero() {
           <HeroCard />
         </div>
       </div>
-
-      <Modal
-        open={demoOpen}
-        onClose={() => setDemoOpen(false)}
-        title="Demo coming soon"
-        description="A short walkthrough video of EcoHealth is on its way. In the meantime, you can create an account and try it with your own family."
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setDemoOpen(false)}>
-              Close
-            </Button>
-            <Button to="/register" icon={ArrowRight}>
-              Get Started
-            </Button>
-          </>
-        }
-      />
     </section>
   )
 }
