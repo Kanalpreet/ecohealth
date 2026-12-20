@@ -1,6 +1,6 @@
-"""A3: LangGraph multi-agent advice (Context analyst, Health knowledge, Advisor, Safety reviewer)."""
+"""Shared types and checks for the agent runs (the A3 linear advice graph was removed;
+the active graphs are in app/ai/agents)."""
 
-from app.ai.graph.state import AdviceDeps, HomeInputs, MemberInput, TripInputs
-from app.ai.graph.workflow import AdviceRun, build_advice_graph, run_advice
+from app.ai.graph.state import AdviceDeps, AdviceRun, MemberInput
 
-__all__ = ["AdviceDeps", "AdviceRun", "HomeInputs", "MemberInput", "TripInputs", "build_advice_graph", "run_advice"]
+__all__ = ["AdviceDeps", "AdviceRun", "MemberInput"]
