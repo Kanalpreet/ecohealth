@@ -36,7 +36,9 @@ from app.services.environment.openaq import OPENAQ_RATE_LIMITER, OpenAQClient
 from app.services.environment.openaq import PROVIDER as OPENAQ_PROVIDER
 from app.services.environment.overpass import HTTP_TIMEOUT as OVERPASS_HTTP_TIMEOUT
 from app.services.environment.overpass import MAX_ATTEMPTS as OVERPASS_MAX_ATTEMPTS
+from app.services.environment.overpass import MIRROR_HTTP_TIMEOUT as OVERPASS_MIRROR_TIMEOUT
 from app.services.environment.overpass import PROVIDER as OVERPASS_PROVIDER
+from app.services.environment.overpass import RETRY_DELAY_SECONDS as OVERPASS_RETRY_DELAY
 from app.services.environment.overpass import OverpassHospitalsClient
 
 logger = logging.getLogger(__name__)
@@ -83,9 +85,12 @@ class EnvironmentService:
             def http(provider: str, **kwargs: Any) -> ProviderHttpClient:
                 return ProviderHttpClient(provider, client, **{"retry": retry, "sleep": sleep, **kwargs})
 
-            # The public Overpass server can take 20-40 s when busy: longer timeout, fewer retries.
+            # The public Overpass server can take 20-40 s when busy: longer timeout, one retry,
+            # and a few seconds' pause before it (an at-capacity server rejects instantly).
             overpass_retry = RetryPolicy(
-                attempts=min(retry.attempts, OVERPASS_MAX_ATTEMPTS), base_delay=retry.base_delay, max_delay=retry.max_delay
+                attempts=min(retry.attempts, OVERPASS_MAX_ATTEMPTS),
+                base_delay=max(retry.base_delay, OVERPASS_RETRY_DELAY),
+                max_delay=max(retry.max_delay, OVERPASS_RETRY_DELAY),
             )
 
             yield cls(
@@ -101,7 +106,9 @@ class EnvironmentService:
                 clock=clock,
                 historical=OpenMeteoHistoricalClient(http(HISTORICAL_PROVIDER), clock=clock),
                 hospitals=OverpassHospitalsClient(
-                    http(OVERPASS_PROVIDER, retry=overpass_retry, timeout=OVERPASS_HTTP_TIMEOUT)
+                    http(OVERPASS_PROVIDER, retry=overpass_retry, timeout=OVERPASS_HTTP_TIMEOUT),
+                    # fallback servers: one try each, short timeout (overpass.MIRROR_URLS)
+                    mirror_http=http(OVERPASS_PROVIDER, retry=RetryPolicy(attempts=1), timeout=OVERPASS_MIRROR_TIMEOUT),
                 ),
             )
 

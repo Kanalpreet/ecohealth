@@ -45,6 +45,9 @@ class EmergencyHospital(BaseModel):
 
 class EmergencyCard(BaseModel):
     hospitals: list[EmergencyHospital]
+    # "found", "none_found" (the lookup worked; nothing recorded nearby), "unavailable" (the
+    # lookup failed or timed out: NOT the same as none found) or "no_home".
+    hospitals_status: Literal["found", "none_found", "unavailable", "no_home"]
     contacts: list[EmergencyContactRead]
     note: str
 

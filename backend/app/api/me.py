@@ -33,6 +33,7 @@ EMERGENCY_NOTE = (
 )
 NO_HOME_NOTE = "Set your home location to see the nearest hospitals."
 HOSPITALS_UNAVAILABLE_NOTE = "Hospital information is temporarily unavailable. Please try again later."
+NO_HOSPITALS_NEAR_HOME_NOTE = "No hospital is recorded in OpenStreetMap within 60 km of your home area."
 
 
 @router.get("", response_model=UserRead)
@@ -112,10 +113,13 @@ async def emergency_card(user: CurrentUser, environment: TravelEnvDep) -> Emerge
     contacts = list(user.emergency_contacts or [])
     note = EMERGENCY_NOTE
     hospitals: list[EmergencyHospital] = []
+    hospitals_status = "found"
     if user.home_lat is None or user.home_lon is None:
         note = f"{NO_HOME_NOTE} {EMERGENCY_NOTE}"
+        hospitals_status = "no_home"
     elif environment is None:
         note = f"{HOSPITALS_UNAVAILABLE_NOTE} {EMERGENCY_NOTE}"
+        hospitals_status = "unavailable"
     else:
         lat, lon = float(user.home_lat), float(user.home_lon)
         try:
@@ -126,6 +130,10 @@ async def emergency_card(user: CurrentUser, environment: TravelEnvDep) -> Emerge
             report = None
         if report is None:
             note = f"{HOSPITALS_UNAVAILABLE_NOTE} {EMERGENCY_NOTE}"
+            hospitals_status = "unavailable"
         else:
             hospitals = [EmergencyHospital(**h.__dict__) for h in nearest(report, lat, lon)]
-    return EmergencyCard(hospitals=hospitals, contacts=contacts, note=note)
+            if not hospitals:
+                note = f"{NO_HOSPITALS_NEAR_HOME_NOTE} {EMERGENCY_NOTE}"
+                hospitals_status = "none_found"
+    return EmergencyCard(hospitals=hospitals, hospitals_status=hospitals_status, contacts=contacts, note=note)

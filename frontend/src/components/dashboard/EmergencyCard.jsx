@@ -41,8 +41,19 @@ export function EmergencyCard() {
             <h3 className="flex items-center gap-2 text-sm font-bold text-ink">
               <Hospital aria-hidden="true" size={16} className="text-accent" /> Nearest hospitals
             </h3>
-            {hospitals.length === 0 ? (
-              <p className="mt-2 text-sm text-muted">No hospitals found near your home area.</p>
+            {/* A failed lookup must not look like "none nearby" (hospitals_status from the API). */}
+            {hospitals.length === 0 && data.hospitals_status === 'unavailable' ? (
+              <div role="status" className="mt-2 flex items-start gap-2 rounded-control bg-risk-moderate p-3 text-sm text-risk-moderate-ink">
+                <Info aria-hidden="true" size={16} className="mt-0.5 shrink-0" />
+                <span>
+                  Couldn't fetch hospitals right now (the map service is busy).{' '}
+                  <button type="button" onClick={() => emergency.refetch()} disabled={emergency.isFetching} className="font-semibold underline underline-offset-2">
+                    {emergency.isFetching ? 'Trying…' : 'Try again'}
+                  </button>
+                </span>
+              </div>
+            ) : hospitals.length === 0 ? (
+              <p className="mt-2 text-sm text-muted">No hospital is recorded in OpenStreetMap within 60 km of your home area.</p>
             ) : (
               <ul className="mt-2 flex flex-col divide-y divide-line">
                 {hospitals.map((h, i) => (

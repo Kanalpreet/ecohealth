@@ -302,6 +302,7 @@ def build_plan(trip: TripInput, envs: dict[int, StopEnvironment], now: datetime)
     freshness: list[PlanFreshness] = []
     hospitals: list[PlanHospital] = []
     hospital_notes: list[str] = []
+    hospital_lookup_failed = False
     bases: list[str] = []
 
     for stop in stops:
@@ -369,6 +370,7 @@ def build_plan(trip: TripInput, envs: dict[int, StopEnvironment], now: datetime)
             )
         else:
             hospital_notes.append(HOSPITALS_UNAVAILABLE.format(place=stop.place))
+            hospital_lookup_failed = True
 
     travellers = []
     for traveller in trip.travellers:
@@ -432,6 +434,7 @@ def build_plan(trip: TripInput, envs: dict[int, StopEnvironment], now: datetime)
         warning_details=[PlanWarning(**w.__dict__) for w in warnings],
         checklist_details=[PlanChecklistItem(**i.__dict__) for i in checklist],
         hospital_notes=hospital_notes,
+        hospital_lookup_failed=hospital_lookup_failed,
         data_freshness=freshness,
         attributions=list(cfg.ATTRIBUTIONS),
         legs=[PlanLeg(**leg.__dict__) for leg in build_legs(conditions)],
