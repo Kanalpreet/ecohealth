@@ -235,8 +235,8 @@ def test_export_contains_all_data_but_no_secrets(client):
     assert r.status_code == 200
     data = r.json()
     assert data["user"]["name"] == "Test User" and data["exported_at"]
-    assert data["members"][0]["name"] == "Priya"
-    assert data["members"][0]["routines"][0]["activity"] == "morning walk"
+    assert [m["name"] for m in data["members"]][1:] == ["Priya"]  # after the self member
+    assert data["members"][1]["routines"][0]["activity"] == "morning walk"
     assert_no_secrets(r)
     assert "token" not in r.text
 

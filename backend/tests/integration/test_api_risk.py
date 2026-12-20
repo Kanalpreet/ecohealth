@@ -71,7 +71,7 @@ def test_family_risk_summary_cards(client, setup):
     body = r.json()
     assert body["disclaimer"] == DISCLAIMER and body["timezone"] == "Asia/Kolkata"
     cards = {c["member_id"]: c for c in body["members"]}
-    assert set(cards) == {mid, aarav}
+    assert {mid, aarav} <= set(cards) and len(cards) == 3  # plus the user's self member
     assert cards[mid]["name"] == "Priya" and cards[mid]["level"]
     assert isinstance(cards[mid]["unsafe_routines"], list)
     assert "open-meteo-weather" in body["data_sources"]

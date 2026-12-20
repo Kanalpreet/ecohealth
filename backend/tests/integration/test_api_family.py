@@ -21,7 +21,8 @@ def test_member_crud(client):
     assert member["conditions"] == ["asthma"] and member["sensitivity"] == 1.0
     mid = member["id"]
 
-    assert [m["id"] for m in client.get("/members", headers=h).json()] == [mid]
+    # Every user has a self member (created at registration, listed first).
+    assert [m["id"] for m in client.get("/members", headers=h).json()][1:] == [mid]
     assert client.get(f"/members/{mid}", headers=h).json()["name"] == "Priya"
 
     updated = client.patch(f"/members/{mid}", headers=h, json={"age": 35, "conditions": ["asthma", "diabetes"]})
@@ -115,8 +116,8 @@ def test_user_b_cannot_read_edit_or_delete_user_a_data(client):
     assert client.get(f"/members/{uuid.uuid4()}", headers=b).json() == client.get(f"/members/{a_member}", headers=b).json()
 
     # B's lists never include A's data; A's data is untouched.
-    assert [m["id"] for m in client.get("/members", headers=b).json()] == [b_member]
+    assert [m["id"] for m in client.get("/members", headers=b).json()][1:] == [b_member]  # after B's self member
     assert client.get(f"/members/{a_member}", headers=a).json()["age"] == 34
     assert client.get(f"/members/{a_member}/routines/{a_routine}", headers=a).json()["activity"] == "morning walk"
     family = client.get("/family/risk", headers=b).json()
-    assert [card["member_id"] for card in family["members"]] == [b_member]
+    assert [card["member_id"] for card in family["members"]][1:] == [b_member]
